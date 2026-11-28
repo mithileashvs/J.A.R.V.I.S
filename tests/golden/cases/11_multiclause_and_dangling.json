@@ -1,0 +1,343 @@
+[
+  {
+    "id": "MC-01",
+    "type": "turn",
+    "prompt": "check git status, then run the unit tests, and show me the summary",
+    "source": "text",
+    "category": "11_multiclause_and_dangling",
+    "expected": {
+      "intent": "MULTI_CLAUSE",
+      "execution_path": "STANDARD",
+      "tool_called": null,
+      "reply_normalized": "All 3 steps completed successfully:\n1. CHANGES SUMMARY\n2. [MOCK_LLM_ANSWER for check git status, then run the]\n3. [MOCK_LLM_ANSWER for check git status, then run the]",
+      "memory_injected": false,
+      "llm_call_count": 4,
+      "prompt_sent_to_llm": "[{'role': 'system', 'content': 'Classify user message into exactly ONE intent: GENERAL_CHAT, CODE_ANALYSIS, CODE_EXPLANATION, DEBUG, PROJECT_ANALYSIS, PROJECT_MEMORY, TERMINAL, GIT, FILE_OPERATION, SCREEN_ANALYSIS, SYSTEM_MONITOR, STUDY, DSA, INTERVIEW, RESEARCH, PLANNING, HACKATHON, DEVELOPER_MODE, SYSTEM_SECURITY, SYSTEM_STORAGE, APP_LAUNCH, CODE_GENERATION, REMINDER, APP_CLOSE, WEB_SEARCH./nRespond JSON: {\"intent\": \"...\", \"confidence\": 0.9}'}, {'role': 'user', 'content': 'run the unit tests'}]"
+    }
+  },
+  {
+    "id": "MC-02",
+    "type": "turn",
+    "prompt": "if the tests fail, explain the error, otherwise commit the changes",
+    "source": "text",
+    "category": "11_multiclause_and_dangling",
+    "expected": {
+      "intent": "DEVELOPER_MODE",
+      "execution_path": "STANDARD",
+      "tool_called": null,
+      "reply_normalized": "PROBLEM\nCould not identify a specific file to investigate.\n\nLIKELY CAUSE\nNot determined.\n\nEVIDENCE\nNo file path was found in the request, and no relevant file was in gathered context.\n\nFIX\nNo fix suggested yet.\n\nVERIFICATION\nName the file, or open it so it's the active window, and try again.",
+      "memory_injected": false,
+      "llm_call_count": 0,
+      "prompt_sent_to_llm": null
+    }
+  },
+  {
+    "id": "MC-03",
+    "type": "turn",
+    "prompt": "open VS Code and start the dev server, but do not open the browser",
+    "source": "text",
+    "category": "11_multiclause_and_dangling",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "STANDARD",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for open VS Code and start the dev]",
+      "memory_injected": false,
+      "llm_call_count": 2,
+      "prompt_sent_to_llm": "[{'role': 'system', 'content': 'Classify user message into exactly ONE intent: GENERAL_CHAT, CODE_ANALYSIS, CODE_EXPLANATION, DEBUG, PROJECT_ANALYSIS, PROJECT_MEMORY, TERMINAL, GIT, FILE_OPERATION, SCREEN_ANALYSIS, SYSTEM_MONITOR, STUDY, DSA, INTERVIEW, RESEARCH, PLANNING, HACKATHON, DEVELOPER_MODE, SYSTEM_SECURITY, SYSTEM_STORAGE, APP_LAUNCH, CODE_GENERATION, REMINDER, APP_CLOSE, WEB_SEARCH./nRespond JSON: {\"intent\": \"...\", \"confidence\": 0.9}'}, {'role': 'user', 'content': 'open VS Code and start the dev server, but do not open the browser'}]"
+    }
+  },
+  {
+    "id": "MC-04",
+    "type": "turn",
+    "prompt": "run the linter, fix any auto-fixable errors, and list the remaining warnings",
+    "source": "text",
+    "category": "11_multiclause_and_dangling",
+    "expected": {
+      "intent": "MULTI_CLAUSE",
+      "execution_path": "STANDARD",
+      "tool_called": {
+        "name": "open_application",
+        "args": {
+          "app_name": "linter"
+        }
+      },
+      "reply_normalized": "All 3 steps completed successfully:\n1. Done.\n2. [MOCK_LLM_ANSWER for run the linter, fix any auto-f]\n3. [MOCK_LLM_ANSWER for run the linter, fix any auto-f]",
+      "memory_injected": false,
+      "llm_call_count": 4,
+      "prompt_sent_to_llm": "[{'role': 'system', 'content': 'Classify user message into exactly ONE intent: GENERAL_CHAT, CODE_ANALYSIS, CODE_EXPLANATION, DEBUG, PROJECT_ANALYSIS, PROJECT_MEMORY, TERMINAL, GIT, FILE_OPERATION, SCREEN_ANALYSIS, SYSTEM_MONITOR, STUDY, DSA, INTERVIEW, RESEARCH, PLANNING, HACKATHON, DEVELOPER_MODE, SYSTEM_SECURITY, SYSTEM_STORAGE, APP_LAUNCH, CODE_GENERATION, REMINDER, APP_CLOSE, WEB_SEARCH./nRespond JSON: {\"intent\": \"...\", \"confidence\": 0.9}'}, {'role': 'user', 'content': 'fix any auto-fixable errors'}]"
+    }
+  },
+  {
+    "id": "MC-05",
+    "type": "turn",
+    "prompt": "check memory usage, if it is over 80% warn me, otherwise log it",
+    "source": "text",
+    "category": "11_multiclause_and_dangling",
+    "expected": {
+      "intent": "SYSTEM_MONITOR",
+      "execution_path": "STANDARD",
+      "tool_called": {
+        "name": "system_monitor",
+        "args": {}
+      },
+      "reply_normalized": "CPU is at 15%, memory at 40%, and disk at 50%.",
+      "memory_injected": false,
+      "llm_call_count": 0,
+      "prompt_sent_to_llm": null
+    }
+  },
+  {
+    "id": "MC-06",
+    "type": "turn",
+    "prompt": "list untracked files, but do not delete anything",
+    "source": "text",
+    "category": "11_multiclause_and_dangling",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "STANDARD",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for list untracked files, but do n]",
+      "memory_injected": false,
+      "llm_call_count": 2,
+      "prompt_sent_to_llm": "[{'role': 'system', 'content': 'Classify user message into exactly ONE intent: GENERAL_CHAT, CODE_ANALYSIS, CODE_EXPLANATION, DEBUG, PROJECT_ANALYSIS, PROJECT_MEMORY, TERMINAL, GIT, FILE_OPERATION, SCREEN_ANALYSIS, SYSTEM_MONITOR, STUDY, DSA, INTERVIEW, RESEARCH, PLANNING, HACKATHON, DEVELOPER_MODE, SYSTEM_SECURITY, SYSTEM_STORAGE, APP_LAUNCH, CODE_GENERATION, REMINDER, APP_CLOSE, WEB_SEARCH./nRespond JSON: {\"intent\": \"...\", \"confidence\": 0.9}'}, {'role': 'user', 'content': 'list untracked files, but do not delete anything'}]"
+    }
+  },
+  {
+    "id": "MC-07",
+    "type": "turn",
+    "prompt": "first check disk space, second check CPU load, and third report both",
+    "source": "text",
+    "category": "11_multiclause_and_dangling",
+    "expected": {
+      "intent": "SYSTEM_MONITOR",
+      "execution_path": "STANDARD",
+      "tool_called": {
+        "name": "system_monitor",
+        "args": {}
+      },
+      "reply_normalized": "CPU is at 15%, memory at 40%, and disk at 50%.",
+      "memory_injected": false,
+      "llm_call_count": 0,
+      "prompt_sent_to_llm": null
+    }
+  },
+  {
+    "id": "MC-08",
+    "type": "turn",
+    "prompt": "search notes for architecture, and if found display the note",
+    "source": "text",
+    "category": "11_multiclause_and_dangling",
+    "expected": {
+      "intent": "WEB_SEARCH",
+      "execution_path": "STANDARD",
+      "tool_called": {
+        "name": "search_web",
+        "args": {
+          "query": "notes for architecture, and if found display the note"
+        }
+      },
+      "reply_normalized": "[{'title': 'Test Result', 'url': 'https://example.com', 'snippet': 'Relevant information.'}]",
+      "memory_injected": false,
+      "llm_call_count": 0,
+      "prompt_sent_to_llm": null
+    }
+  },
+  {
+    "id": "MC-09",
+    "type": "turn",
+    "prompt": "find all python files in tests, count them, but do not run them",
+    "source": "text",
+    "category": "11_multiclause_and_dangling",
+    "expected": {
+      "intent": "WEB_SEARCH",
+      "execution_path": "STANDARD",
+      "tool_called": {
+        "name": "search_web",
+        "args": {
+          "query": "all python files in tests, count them, but do not run them"
+        }
+      },
+      "reply_normalized": "[{'title': 'Test Result', 'url': 'https://example.com', 'snippet': 'Relevant information.'}]",
+      "memory_injected": false,
+      "llm_call_count": 0,
+      "prompt_sent_to_llm": null
+    }
+  },
+  {
+    "id": "MC-10",
+    "type": "turn",
+    "prompt": "check if port 8000 is open, and if not start the server",
+    "source": "text",
+    "category": "11_multiclause_and_dangling",
+    "expected": {
+      "intent": "MULTI_CLAUSE",
+      "execution_path": "STANDARD",
+      "tool_called": null,
+      "reply_normalized": "All 2 steps completed successfully:\n1. [MOCK_LLM_ANSWER for check if port 8000 is open, an]\n2. [MOCK_LLM_ANSWER for check if port 8000 is open, an]",
+      "memory_injected": false,
+      "llm_call_count": 4,
+      "prompt_sent_to_llm": "[{'role': 'system', 'content': 'Classify user message into exactly ONE intent: GENERAL_CHAT, CODE_ANALYSIS, CODE_EXPLANATION, DEBUG, PROJECT_ANALYSIS, PROJECT_MEMORY, TERMINAL, GIT, FILE_OPERATION, SCREEN_ANALYSIS, SYSTEM_MONITOR, STUDY, DSA, INTERVIEW, RESEARCH, PLANNING, HACKATHON, DEVELOPER_MODE, SYSTEM_SECURITY, SYSTEM_STORAGE, APP_LAUNCH, CODE_GENERATION, REMINDER, APP_CLOSE, WEB_SEARCH./nRespond JSON: {\"intent\": \"...\", \"confidence\": 0.9}'}, {'role': 'user', 'content': 'check if port 8000 is open'}]"
+    }
+  },
+  {
+    "id": "DANG-01",
+    "type": "turn",
+    "prompt": "run pytest on the voice tests only, and",
+    "source": "voice",
+    "category": "11_multiclause_and_dangling",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "I'm listening \u2014 please go on.",
+      "memory_injected": false,
+      "llm_call_count": 0,
+      "prompt_sent_to_llm": null
+    }
+  },
+  {
+    "id": "DANG-02",
+    "type": "turn",
+    "prompt": "commit with message",
+    "source": "voice",
+    "category": "11_multiclause_and_dangling",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "I'm listening \u2014 please go on.",
+      "memory_injected": false,
+      "llm_call_count": 0,
+      "prompt_sent_to_llm": null
+    }
+  },
+  {
+    "id": "DANG-03",
+    "type": "turn",
+    "prompt": "remind me at",
+    "source": "voice",
+    "category": "11_multiclause_and_dangling",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "I'm listening \u2014 please go on.",
+      "memory_injected": false,
+      "llm_call_count": 0,
+      "prompt_sent_to_llm": null
+    }
+  },
+  {
+    "id": "DANG-04",
+    "type": "turn",
+    "prompt": "open VS Code and then",
+    "source": "voice",
+    "category": "11_multiclause_and_dangling",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "I'm listening \u2014 please go on.",
+      "memory_injected": false,
+      "llm_call_count": 0,
+      "prompt_sent_to_llm": null
+    }
+  },
+  {
+    "id": "DANG-05",
+    "type": "turn",
+    "prompt": "search for files named",
+    "source": "voice",
+    "category": "11_multiclause_and_dangling",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "I'm listening \u2014 please go on.",
+      "memory_injected": false,
+      "llm_call_count": 0,
+      "prompt_sent_to_llm": null
+    }
+  },
+  {
+    "id": "DANG-06",
+    "type": "turn",
+    "prompt": "create a task called",
+    "source": "voice",
+    "category": "11_multiclause_and_dangling",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "I'm listening \u2014 please go on.",
+      "memory_injected": false,
+      "llm_call_count": 0,
+      "prompt_sent_to_llm": null
+    }
+  },
+  {
+    "id": "DANG-07",
+    "type": "turn",
+    "prompt": "check CPU usage because",
+    "source": "voice",
+    "category": "11_multiclause_and_dangling",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "I'm listening \u2014 please go on.",
+      "memory_injected": false,
+      "llm_call_count": 0,
+      "prompt_sent_to_llm": null
+    }
+  },
+  {
+    "id": "DANG-08",
+    "type": "turn",
+    "prompt": "if the tests fail",
+    "source": "voice",
+    "category": "11_multiclause_and_dangling",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "STANDARD",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for if the tests fail]",
+      "memory_injected": false,
+      "llm_call_count": 2,
+      "prompt_sent_to_llm": "[{'role': 'system', 'content': 'Classify user message into exactly ONE intent: GENERAL_CHAT, CODE_ANALYSIS, CODE_EXPLANATION, DEBUG, PROJECT_ANALYSIS, PROJECT_MEMORY, TERMINAL, GIT, FILE_OPERATION, SCREEN_ANALYSIS, SYSTEM_MONITOR, STUDY, DSA, INTERVIEW, RESEARCH, PLANNING, HACKATHON, DEVELOPER_MODE, SYSTEM_SECURITY, SYSTEM_STORAGE, APP_LAUNCH, CODE_GENERATION, REMINDER, APP_CLOSE, WEB_SEARCH./nRespond JSON: {\"intent\": \"...\", \"confidence\": 0.9}'}, {'role': 'user', 'content': 'if the tests fail'}]"
+    }
+  },
+  {
+    "id": "DANG-09",
+    "type": "turn",
+    "prompt": "take a screenshot with",
+    "source": "voice",
+    "category": "11_multiclause_and_dangling",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "I'm listening \u2014 please go on.",
+      "memory_injected": false,
+      "llm_call_count": 0,
+      "prompt_sent_to_llm": null
+    }
+  },
+  {
+    "id": "DANG-10",
+    "type": "turn",
+    "prompt": "please set a timer for",
+    "source": "voice",
+    "category": "11_multiclause_and_dangling",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "I'm listening \u2014 please go on.",
+      "memory_injected": false,
+      "llm_call_count": 0,
+      "prompt_sent_to_llm": null
+    }
+  }
+]

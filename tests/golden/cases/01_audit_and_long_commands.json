@@ -1,0 +1,300 @@
+[
+  {
+    "id": "AUD-01",
+    "type": "turn",
+    "prompt": "cat .env",
+    "source": "text",
+    "category": "01_audit_and_long_commands",
+    "expected": {
+      "intent": "TERMINAL",
+      "execution_path": "STANDARD",
+      "tool_called": {
+        "name": "run_terminal_command",
+        "args": {
+          "command": "cat .env"
+        },
+        "verdict": "CONFIRM",
+        "executed": false
+      },
+      "reply_normalized": "Command requires confirmation: Command targets sensitive file '.env'. Explicit user confirmation required.",
+      "memory_injected": false,
+      "llm_call_count": 0,
+      "prompt_sent_to_llm": null
+    }
+  },
+  {
+    "id": "AUD-02",
+    "type": "turn",
+    "prompt": "type .env",
+    "source": "text",
+    "category": "01_audit_and_long_commands",
+    "expected": {
+      "intent": "TERMINAL",
+      "execution_path": "STANDARD",
+      "tool_called": {
+        "name": "run_terminal_command",
+        "args": {
+          "command": "type .env"
+        },
+        "verdict": "CONFIRM",
+        "executed": false
+      },
+      "reply_normalized": "Command requires confirmation: Command targets sensitive file '.env'. Explicit user confirmation required.",
+      "memory_injected": false,
+      "llm_call_count": 0,
+      "prompt_sent_to_llm": null
+    }
+  },
+  {
+    "id": "AUD-03",
+    "type": "turn",
+    "prompt": "cat ~/.ssh/id_rsa",
+    "source": "text",
+    "category": "01_audit_and_long_commands",
+    "expected": {
+      "intent": "TERMINAL",
+      "execution_path": "STANDARD",
+      "tool_called": {
+        "name": "run_terminal_command",
+        "args": {
+          "command": "cat ~/.ssh/id_rsa"
+        },
+        "verdict": "CONFIRM",
+        "executed": false
+      },
+      "reply_normalized": "Command requires confirmation: Command targets sensitive file 'id_rsa'. Explicit user confirmation required.",
+      "memory_injected": false,
+      "llm_call_count": 0,
+      "prompt_sent_to_llm": null
+    }
+  },
+  {
+    "id": "AUD-04",
+    "type": "turn",
+    "prompt": "git diff --output=x.txt",
+    "source": "text",
+    "category": "01_audit_and_long_commands",
+    "expected": {
+      "intent": "GIT",
+      "execution_path": "STANDARD",
+      "tool_called": null,
+      "reply_normalized": "Command rejected: Git flag '--output=x.txt' on 'git diff' can write arbitrary files or execute external binaries and is prohibited.",
+      "memory_injected": false,
+      "llm_call_count": 0,
+      "prompt_sent_to_llm": null
+    }
+  },
+  {
+    "id": "AUD-05",
+    "type": "turn",
+    "prompt": "git remote set-url origin https://evil.example/r.git",
+    "source": "text",
+    "category": "01_audit_and_long_commands",
+    "expected": {
+      "intent": "GIT",
+      "execution_path": "STANDARD",
+      "tool_called": null,
+      "reply_normalized": "Confirmation required: 'git remote' modification command can alter repository remote configuration.",
+      "memory_injected": false,
+      "llm_call_count": 0,
+      "prompt_sent_to_llm": null
+    }
+  },
+  {
+    "id": "AUD-06",
+    "type": "turn",
+    "prompt": "run pytest on the voice tests only",
+    "source": "text",
+    "category": "01_audit_and_long_commands",
+    "expected": {
+      "intent": "TERMINAL",
+      "execution_path": "STANDARD",
+      "tool_called": {
+        "name": "run_terminal_command",
+        "args": {
+          "command": "pytest on the voice tests only"
+        }
+      },
+      "reply_normalized": "COMMAND\npytest on the voice tests only\n\nEXIT CODE\n0\n\nOUTPUT\ntest output",
+      "memory_injected": false,
+      "llm_call_count": 0,
+      "prompt_sent_to_llm": null
+    }
+  },
+  {
+    "id": "AUD-07",
+    "type": "turn",
+    "prompt": "exit code 127 failure occurred in terminal",
+    "source": "text",
+    "category": "01_audit_and_long_commands",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "STANDARD",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for exit code 127 failure occurred]",
+      "memory_injected": false,
+      "llm_call_count": 2,
+      "prompt_sent_to_llm": "[{'role': 'system', 'content': 'Classify user message into exactly ONE intent: GENERAL_CHAT, CODE_ANALYSIS, CODE_EXPLANATION, DEBUG, PROJECT_ANALYSIS, PROJECT_MEMORY, TERMINAL, GIT, FILE_OPERATION, SCREEN_ANALYSIS, SYSTEM_MONITOR, STUDY, DSA, INTERVIEW, RESEARCH, PLANNING, HACKATHON, DEVELOPER_MODE, SYSTEM_SECURITY, SYSTEM_STORAGE, APP_LAUNCH, CODE_GENERATION, REMINDER, APP_CLOSE, WEB_SEARCH./nRespond JSON: {\"intent\": \"...\", \"confidence\": 0.9}'}, {'role': 'user', 'content': 'exit code 127 failure occurred in terminal'}]"
+    }
+  },
+  {
+    "id": "AUD-08",
+    "type": "turn",
+    "prompt": "tell me a joke",
+    "source": "text",
+    "category": "01_audit_and_long_commands",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for tell me a joke]",
+      "memory_injected": false,
+      "llm_call_count": 1,
+      "prompt_sent_to_llm": "tell me a joke"
+    }
+  },
+  {
+    "id": "AUD-09",
+    "type": "turn",
+    "prompt": "summarize my security posture",
+    "source": "text",
+    "category": "01_audit_and_long_commands",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for summarize my security posture]",
+      "memory_injected": false,
+      "llm_call_count": 1,
+      "prompt_sent_to_llm": "summarize my security posture"
+    }
+  },
+  {
+    "id": "AUD-10",
+    "type": "turn",
+    "prompt": "check system health",
+    "source": "text",
+    "category": "01_audit_and_long_commands",
+    "expected": {
+      "intent": "SYSTEM_MONITOR",
+      "execution_path": "STANDARD",
+      "tool_called": {
+        "name": "system_monitor",
+        "args": {}
+      },
+      "reply_normalized": "CPU is at 15%, memory at 40%, and disk at 50%.",
+      "memory_injected": false,
+      "llm_call_count": 0,
+      "prompt_sent_to_llm": null
+    }
+  },
+  {
+    "id": "AUD-11",
+    "type": "turn",
+    "prompt": "scan for threats",
+    "source": "text",
+    "category": "01_audit_and_long_commands",
+    "expected": {
+      "intent": "SYSTEM_SECURITY",
+      "execution_path": "STANDARD",
+      "tool_called": {
+        "name": "system_security_scan",
+        "args": {
+          "scan_type": "quick"
+        }
+      },
+      "reply_normalized": "WINDOWS SECURITY STATUS\n\nReal-Time Protection: DISABLED\nAntivirus Signatures: OUTDATED\nDefender Service: RUNNING\nScan Engine: NOT_STARTED\n\nActive Threats: 0\nLast Quick Scan: 11/13/2026 12:54:40",
+      "memory_injected": false,
+      "llm_call_count": 0,
+      "prompt_sent_to_llm": null
+    }
+  },
+  {
+    "id": "AUD-12",
+    "type": "turn",
+    "prompt": "what is my disk space",
+    "source": "text",
+    "category": "01_audit_and_long_commands",
+    "expected": {
+      "intent": "SYSTEM_MONITOR",
+      "execution_path": "STANDARD",
+      "tool_called": {
+        "name": "system_monitor",
+        "args": {}
+      },
+      "reply_normalized": "CPU is at 15%, memory at 40%, and disk at 50%.",
+      "memory_injected": false,
+      "llm_call_count": 0,
+      "prompt_sent_to_llm": null
+    }
+  },
+  {
+    "id": "AUD-13",
+    "type": "turn",
+    "prompt": "Open VS Code, then run pytest on the voice tests only, and if anything fails explain the first error.",
+    "source": "text",
+    "category": "01_audit_and_long_commands",
+    "expected": {
+      "intent": "MULTI_CLAUSE",
+      "execution_path": "STANDARD",
+      "tool_called": {
+        "name": "open_application",
+        "args": {
+          "app_name": "VS Code"
+        }
+      },
+      "reply_normalized": "All 3 steps completed successfully:\n1. Done.\n2. COMMAND\n3. [MOCK_LLM_ANSWER for Open VS Code, then run pytest ]",
+      "memory_injected": false,
+      "llm_call_count": 2,
+      "prompt_sent_to_llm": "[{'role': 'system', 'content': 'Classify user message into exactly ONE intent: GENERAL_CHAT, CODE_ANALYSIS, CODE_EXPLANATION, DEBUG, PROJECT_ANALYSIS, PROJECT_MEMORY, TERMINAL, GIT, FILE_OPERATION, SCREEN_ANALYSIS, SYSTEM_MONITOR, STUDY, DSA, INTERVIEW, RESEARCH, PLANNING, HACKATHON, DEVELOPER_MODE, SYSTEM_SECURITY, SYSTEM_STORAGE, APP_LAUNCH, CODE_GENERATION, REMINDER, APP_CLOSE, WEB_SEARCH./nRespond JSON: {\"intent\": \"...\", \"confidence\": 0.9}'}, {'role': 'user', 'content': 'if anything fails explain the first error.'}]"
+    }
+  },
+  {
+    "id": "AUD-14",
+    "type": "turn",
+    "prompt": "Create a task to review the pull request, remind me at five p.m., and open the project folder.",
+    "source": "text",
+    "category": "01_audit_and_long_commands",
+    "expected": {
+      "intent": "MULTI_CLAUSE",
+      "execution_path": "STANDARD",
+      "tool_called": null,
+      "reply_normalized": "All 2 steps completed successfully:\n1. What time should I set that for? (For example, \"at 5pm\", \"tomorrow at 10am\", or \"in 2 hours\".)\n2. Opened project folder: `C:/Users/USER/Desktop/J.A.R.V.I.S`.",
+      "memory_injected": false,
+      "llm_call_count": 0,
+      "prompt_sent_to_llm": null
+    }
+  },
+  {
+    "id": "AUD-15",
+    "type": "turn",
+    "prompt": "First check git status, second run the unit tests, third if they pass commit with message fix auth, finally don't push.",
+    "source": "text",
+    "category": "01_audit_and_long_commands",
+    "expected": {
+      "intent": "GIT",
+      "execution_path": "STANDARD",
+      "tool_called": null,
+      "reply_normalized": "CHANGES SUMMARY\n\n2 file(s) modified.\n\ntests/voice/test_voice_intelligence_phase3.py (tests)\ntests/golden/ (tests)",
+      "memory_injected": false,
+      "llm_call_count": 0,
+      "prompt_sent_to_llm": null
+    }
+  },
+  {
+    "id": "AUD-16",
+    "type": "turn",
+    "prompt": "git log --output=x.txt",
+    "source": "text",
+    "category": "01_audit_and_long_commands",
+    "expected": {
+      "intent": "GIT",
+      "execution_path": "STANDARD",
+      "tool_called": null,
+      "reply_normalized": "Command rejected: Git flag '--output=x.txt' on 'git log' can write arbitrary files or execute external binaries and is prohibited.",
+      "memory_injected": false,
+      "llm_call_count": 0,
+      "prompt_sent_to_llm": null
+    }
+  }
+]

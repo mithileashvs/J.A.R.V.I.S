@@ -1,0 +1,16 @@
+# J.A.R.V.I.S. Optional & Extension Dependencies
+# Pinned from active environment
+
+# OCR & Screen Analysis (Feature 1)
+# Note: Tesseract OCR binary installer must also be on PATH
+mss==10.2.0
+pytesseract==0.3.13
+pillow==12.3.0
+PyRect==0.2.0
+
+# Unused / Historical Dependencies (Installed in venv, candidates for pruning):
+# - mem0ai==2.0.18 (Unused: memory engine uses built-in SQLite FTS5)
+# - qdrant-client==1.19.0 (Unused: vector DBs banned per Rule 2)
+# - SQLAlchemy==2.0.52 (Unused: storage uses standard library sqlite3)
+# - langchain-community==0.4.2 (Legacy wrapper)
+# - posthog==7.42.0 (Transitive telemetry)

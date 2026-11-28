@@ -1,0 +1,302 @@
+[
+  {
+    "id": "DEF-01",
+    "type": "turn",
+    "prompt": "Summarize the key architectural benefits of microservices",
+    "source": "text",
+    "category": "05_definitions_and_calculations",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for Summarize the key architectura]",
+      "memory_injected": false,
+      "llm_call_count": 1
+    }
+  },
+  {
+    "id": "DEF-02",
+    "type": "turn",
+    "prompt": "What is 25 * 40?",
+    "source": "text",
+    "category": "05_definitions_and_calculations",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for What is 25 * 40?]",
+      "memory_injected": false,
+      "llm_call_count": 1
+    }
+  },
+  {
+    "id": "DEF-03",
+    "type": "turn",
+    "prompt": "Calculate 2 to the power of 16",
+    "source": "text",
+    "category": "05_definitions_and_calculations",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for Calculate 2 to the power of 16]",
+      "memory_injected": false,
+      "llm_call_count": 1
+    }
+  },
+  {
+    "id": "DEF-04",
+    "type": "turn",
+    "prompt": "What is the square root of 144?",
+    "source": "text",
+    "category": "05_definitions_and_calculations",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for What is the square root of 144]",
+      "memory_injected": false,
+      "llm_call_count": 1
+    }
+  },
+  {
+    "id": "DEF-05",
+    "type": "turn",
+    "prompt": "Define polymorphism in object oriented programming",
+    "source": "text",
+    "category": "05_definitions_and_calculations",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for Define polymorphism in object ]",
+      "memory_injected": false,
+      "llm_call_count": 1
+    }
+  },
+  {
+    "id": "DEF-06",
+    "type": "turn",
+    "prompt": "What is Amdahl's law?",
+    "source": "text",
+    "category": "05_definitions_and_calculations",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for What is Amdahl's law?]",
+      "memory_injected": false,
+      "llm_call_count": 1
+    }
+  },
+  {
+    "id": "DEF-07",
+    "type": "turn",
+    "prompt": "What is the CAP theorem?",
+    "source": "text",
+    "category": "05_definitions_and_calculations",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for What is the CAP theorem?]",
+      "memory_injected": false,
+      "llm_call_count": 1
+    }
+  },
+  {
+    "id": "DEF-08",
+    "type": "turn",
+    "prompt": "What does ACID stand for in databases?",
+    "source": "text",
+    "category": "05_definitions_and_calculations",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for What does ACID stand for in da]",
+      "memory_injected": false,
+      "llm_call_count": 1
+    }
+  },
+  {
+    "id": "DEF-09",
+    "type": "turn",
+    "prompt": "Explain Big O notation",
+    "source": "text",
+    "category": "05_definitions_and_calculations",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for Explain Big O notation]",
+      "memory_injected": false,
+      "llm_call_count": 1
+    }
+  },
+  {
+    "id": "DEF-10",
+    "type": "turn",
+    "prompt": "Calculate 15% tip on 85 dollars",
+    "source": "text",
+    "category": "05_definitions_and_calculations",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "STANDARD",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for Calculate 15% tip on 85 dollar]",
+      "memory_injected": false,
+      "llm_call_count": 2
+    }
+  },
+  {
+    "id": "DEF-11",
+    "type": "turn",
+    "prompt": "Convert 100 Celsius to Fahrenheit",
+    "source": "text",
+    "category": "05_definitions_and_calculations",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "STANDARD",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for Convert 100 Celsius to Fahrenh]",
+      "memory_injected": false,
+      "llm_call_count": 2
+    }
+  },
+  {
+    "id": "DEF-12",
+    "type": "turn",
+    "prompt": "What is the difference between concurrency and parallelism?",
+    "source": "text",
+    "category": "05_definitions_and_calculations",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for What is the difference between]",
+      "memory_injected": false,
+      "llm_call_count": 1
+    }
+  },
+  {
+    "id": "DEF-13",
+    "type": "turn",
+    "prompt": "Define dynamic programming",
+    "source": "text",
+    "category": "05_definitions_and_calculations",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for Define dynamic programming]",
+      "memory_injected": false,
+      "llm_call_count": 1
+    }
+  },
+  {
+    "id": "DEF-14",
+    "type": "turn",
+    "prompt": "What is an idempotent API endpoint?",
+    "source": "text",
+    "category": "05_definitions_and_calculations",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for What is an idempotent API endp]",
+      "memory_injected": false,
+      "llm_call_count": 1
+    }
+  },
+  {
+    "id": "DEF-15",
+    "type": "turn",
+    "prompt": "Calculate 1024 divided by 8",
+    "source": "text",
+    "category": "05_definitions_and_calculations",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for Calculate 1024 divided by 8]",
+      "memory_injected": false,
+      "llm_call_count": 1
+    }
+  },
+  {
+    "id": "DEF-16",
+    "type": "turn",
+    "prompt": "What is a deadlock in operating systems?",
+    "source": "text",
+    "category": "05_definitions_and_calculations",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for What is a deadlock in operatin]",
+      "memory_injected": false,
+      "llm_call_count": 1
+    }
+  },
+  {
+    "id": "DEF-17",
+    "type": "turn",
+    "prompt": "Define Shannon entropy",
+    "source": "text",
+    "category": "05_definitions_and_calculations",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for Define Shannon entropy]",
+      "memory_injected": false,
+      "llm_call_count": 1
+    }
+  },
+  {
+    "id": "DEF-18",
+    "type": "turn",
+    "prompt": "What is the Pythagorean theorem?",
+    "source": "text",
+    "category": "05_definitions_and_calculations",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for What is the Pythagorean theore]",
+      "memory_injected": false,
+      "llm_call_count": 1
+    }
+  },
+  {
+    "id": "DEF-19",
+    "type": "turn",
+    "prompt": "Calculate 5 factorial",
+    "source": "text",
+    "category": "05_definitions_and_calculations",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "STANDARD",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for Calculate 5 factorial]",
+      "memory_injected": false,
+      "llm_call_count": 2
+    }
+  },
+  {
+    "id": "DEF-20",
+    "type": "turn",
+    "prompt": "What is an abstract syntax tree?",
+    "source": "text",
+    "category": "05_definitions_and_calculations",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for What is an abstract syntax tre]",
+      "memory_injected": false,
+      "llm_call_count": 1
+    }
+  }
+]

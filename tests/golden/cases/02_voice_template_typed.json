@@ -1,0 +1,955 @@
+[
+  {
+    "id": "VT-TYPED-01",
+    "type": "turn",
+    "prompt": "Open VS Code",
+    "source": "text",
+    "category": "02_voice_template_typed",
+    "expected": {
+      "intent": "APP_LAUNCH",
+      "execution_path": "STANDARD",
+      "tool_called": {
+        "name": "open_application",
+        "args": {
+          "app_name": "VS Code"
+        }
+      },
+      "reply_normalized": "Done.",
+      "memory_injected": false,
+      "llm_call_count": 0
+    }
+  },
+  {
+    "id": "VT-TYPED-02",
+    "type": "turn",
+    "prompt": "Close window",
+    "source": "text",
+    "category": "02_voice_template_typed",
+    "expected": {
+      "intent": "APP_CLOSE",
+      "execution_path": "STANDARD",
+      "tool_called": {
+        "name": "close_application",
+        "args": {
+          "app_name": "window"
+        }
+      },
+      "reply_normalized": "Done.",
+      "memory_injected": false,
+      "llm_call_count": 0
+    }
+  },
+  {
+    "id": "VT-TYPED-03",
+    "type": "turn",
+    "prompt": "Stop speaking",
+    "source": "text",
+    "category": "02_voice_template_typed",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for Stop speaking]",
+      "memory_injected": false,
+      "llm_call_count": 1
+    }
+  },
+  {
+    "id": "VT-TYPED-04",
+    "type": "turn",
+    "prompt": "What time is it?",
+    "source": "text",
+    "category": "02_voice_template_typed",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "It is currently <TIME>.",
+      "memory_injected": false,
+      "llm_call_count": 0
+    }
+  },
+  {
+    "id": "VT-TYPED-05",
+    "type": "turn",
+    "prompt": "Check CPU usage",
+    "source": "text",
+    "category": "02_voice_template_typed",
+    "expected": {
+      "intent": "SYSTEM_MONITOR",
+      "execution_path": "STANDARD",
+      "tool_called": {
+        "name": "system_monitor",
+        "args": {}
+      },
+      "reply_normalized": "CPU is at 15%, memory at 40%, and disk at 50%.",
+      "memory_injected": false,
+      "llm_call_count": 0
+    }
+  },
+  {
+    "id": "VT-TYPED-06",
+    "type": "turn",
+    "prompt": "Take a screenshot",
+    "source": "text",
+    "category": "02_voice_template_typed",
+    "expected": {
+      "intent": "SCREEN_ANALYSIS",
+      "execution_path": "STANDARD",
+      "tool_called": {
+        "name": "capture_active_window",
+        "args": {}
+      },
+      "reply_normalized": "Screenshot saved: data/test_screenshot.png",
+      "memory_injected": false,
+      "llm_call_count": 0
+    }
+  },
+  {
+    "id": "VT-TYPED-07",
+    "type": "turn",
+    "prompt": "Cancel current task",
+    "source": "text",
+    "category": "02_voice_template_typed",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for Cancel current task]",
+      "memory_injected": false,
+      "llm_call_count": 1
+    }
+  },
+  {
+    "id": "VT-TYPED-08",
+    "type": "turn",
+    "prompt": "Clear the screen",
+    "source": "text",
+    "category": "02_voice_template_typed",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "STANDARD",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for Clear the screen]",
+      "memory_injected": false,
+      "llm_call_count": 2
+    }
+  },
+  {
+    "id": "VT-TYPED-09",
+    "type": "turn",
+    "prompt": "Pause playback",
+    "source": "text",
+    "category": "02_voice_template_typed",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "STANDARD",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for Pause playback]",
+      "memory_injected": false,
+      "llm_call_count": 2
+    }
+  },
+  {
+    "id": "VT-TYPED-10",
+    "type": "turn",
+    "prompt": "Show my notes",
+    "source": "text",
+    "category": "02_voice_template_typed",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "STANDARD",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for Show my notes]",
+      "memory_injected": false,
+      "llm_call_count": 2
+    }
+  },
+  {
+    "id": "VT-TYPED-11",
+    "type": "turn",
+    "prompt": "What is the weather like today?",
+    "source": "text",
+    "category": "02_voice_template_typed",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for What is the weather like today]",
+      "memory_injected": false,
+      "llm_call_count": 1
+    }
+  },
+  {
+    "id": "VT-TYPED-12",
+    "type": "turn",
+    "prompt": "How does a refrigerator work?",
+    "source": "text",
+    "category": "02_voice_template_typed",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for How does a refrigerator work?]",
+      "memory_injected": false,
+      "llm_call_count": 1
+    }
+  },
+  {
+    "id": "VT-TYPED-13",
+    "type": "turn",
+    "prompt": "What is the capital of Australia?",
+    "source": "text",
+    "category": "02_voice_template_typed",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for What is the capital of Austral]",
+      "memory_injected": false,
+      "llm_call_count": 1
+    }
+  },
+  {
+    "id": "VT-TYPED-14",
+    "type": "turn",
+    "prompt": "Can you explain why the sky is blue?",
+    "source": "text",
+    "category": "02_voice_template_typed",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for Can you explain why the sky is]",
+      "memory_injected": false,
+      "llm_call_count": 1
+    }
+  },
+  {
+    "id": "VT-TYPED-15",
+    "type": "turn",
+    "prompt": "How many ounces are in a gallon?",
+    "source": "text",
+    "category": "02_voice_template_typed",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "STANDARD",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for How many ounces are in a gallo]",
+      "memory_injected": false,
+      "llm_call_count": 2
+    }
+  },
+  {
+    "id": "VT-TYPED-16",
+    "type": "turn",
+    "prompt": "What is the difference between baking soda and baking powder?",
+    "source": "text",
+    "category": "02_voice_template_typed",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for What is the difference between]",
+      "memory_injected": false,
+      "llm_call_count": 1
+    }
+  },
+  {
+    "id": "VT-TYPED-17",
+    "type": "turn",
+    "prompt": "Who was the first president of the United States?",
+    "source": "text",
+    "category": "02_voice_template_typed",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for Who was the first president of]",
+      "memory_injected": false,
+      "llm_call_count": 1
+    }
+  },
+  {
+    "id": "VT-TYPED-18",
+    "type": "turn",
+    "prompt": "How long does it take for light from the sun to reach earth?",
+    "source": "text",
+    "category": "02_voice_template_typed",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "STANDARD",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for How long does it take for ligh]",
+      "memory_injected": false,
+      "llm_call_count": 2
+    }
+  },
+  {
+    "id": "VT-TYPED-19",
+    "type": "turn",
+    "prompt": "Why do we have daylight saving time?",
+    "source": "text",
+    "category": "02_voice_template_typed",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for Why do we have daylight saving]",
+      "memory_injected": false,
+      "llm_call_count": 1
+    }
+  },
+  {
+    "id": "VT-TYPED-20",
+    "type": "turn",
+    "prompt": "What is the tallest mountain in the world?",
+    "source": "text",
+    "category": "02_voice_template_typed",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for What is the tallest mountain i]",
+      "memory_injected": false,
+      "llm_call_count": 1
+    }
+  },
+  {
+    "id": "VT-TYPED-21",
+    "type": "turn",
+    "prompt": "Open VS Code, then run pytest on the voice tests only, and if anything fails explain the first error",
+    "source": "text",
+    "category": "02_voice_template_typed",
+    "expected": {
+      "intent": "MULTI_CLAUSE",
+      "execution_path": "STANDARD",
+      "tool_called": {
+        "name": "open_application",
+        "args": {
+          "app_name": "VS Code"
+        }
+      },
+      "reply_normalized": "All 3 steps completed successfully:\n1. Done.\n2. COMMAND\n3. [MOCK_LLM_ANSWER for Open VS Code, then run pytest ]",
+      "memory_injected": false,
+      "llm_call_count": 2
+    }
+  },
+  {
+    "id": "VT-TYPED-22",
+    "type": "turn",
+    "prompt": "Create a task to review the pull request, remind me at five p.m., and open the project folder",
+    "source": "text",
+    "category": "02_voice_template_typed",
+    "expected": {
+      "intent": "MULTI_CLAUSE",
+      "execution_path": "STANDARD",
+      "tool_called": null,
+      "reply_normalized": "All 2 steps completed successfully:\n1. What time should I set that for? (For example, \"at 5pm\", \"tomorrow at 10am\", or \"in 2 hours\".)\n2. Opened project folder: `C:/Users/USER/Desktop/J.A.R.V.I.S`.",
+      "memory_injected": false,
+      "llm_call_count": 0
+    }
+  },
+  {
+    "id": "VT-TYPED-23",
+    "type": "turn",
+    "prompt": "First check git status, second run the unit tests, third if they pass commit with message fix auth, finally don't push",
+    "source": "text",
+    "category": "02_voice_template_typed",
+    "expected": {
+      "intent": "GIT",
+      "execution_path": "STANDARD",
+      "tool_called": null,
+      "reply_normalized": "CHANGES SUMMARY\n\n2 file(s) modified.\n\ntests/voice/test_voice_intelligence_phase3.py (tests)\ntests/golden/ (tests)",
+      "memory_injected": false,
+      "llm_call_count": 0
+    }
+  },
+  {
+    "id": "VT-TYPED-24",
+    "type": "turn",
+    "prompt": "Check available disk space, find the largest log file in logs directory, and display its last twenty lines without deleting it",
+    "source": "text",
+    "category": "02_voice_template_typed",
+    "expected": {
+      "intent": "SYSTEM_MONITOR",
+      "execution_path": "STANDARD",
+      "tool_called": {
+        "name": "system_monitor",
+        "args": {}
+      },
+      "reply_normalized": "CPU is at 15%, memory at 40%, and disk at 50%.",
+      "memory_injected": false,
+      "llm_call_count": 0
+    }
+  },
+  {
+    "id": "VT-TYPED-25",
+    "type": "turn",
+    "prompt": "Search for all markdown files in docs, count how many mention security, and summarize their titles",
+    "source": "text",
+    "category": "02_voice_template_typed",
+    "expected": {
+      "intent": "MULTI_CLAUSE",
+      "execution_path": "STANDARD",
+      "tool_called": {
+        "name": "search_web",
+        "args": {
+          "query": "all markdown files in docs, count how many mention security"
+        }
+      },
+      "reply_normalized": "All 2 steps completed successfully:\n1. [{'title': 'Test Result', 'url': 'https://example.com', 'snippet': 'Relevant information.'}]\n2. [MOCK_LLM_ANSWER for Search for all markdown files ]",
+      "memory_injected": false,
+      "llm_call_count": 1
+    }
+  },
+  {
+    "id": "VT-TYPED-26",
+    "type": "turn",
+    "prompt": "Check if Ollama is running, if not start it, and verify that the qwen model is loaded in memory",
+    "source": "text",
+    "category": "02_voice_template_typed",
+    "expected": {
+      "intent": "SYSTEM_MONITOR",
+      "execution_path": "STANDARD",
+      "tool_called": null,
+      "reply_normalized": "Ollama is not running.",
+      "memory_injected": false,
+      "llm_call_count": 0
+    }
+  },
+  {
+    "id": "VT-TYPED-27",
+    "type": "turn",
+    "prompt": "Inspect the git log for the last three commits, check if any modified auth files, and tell me who authored them",
+    "source": "text",
+    "category": "02_voice_template_typed",
+    "expected": {
+      "intent": "MULTI_CLAUSE",
+      "execution_path": "STANDARD",
+      "tool_called": null,
+      "reply_normalized": "All 3 steps completed successfully:\n1. [MOCK_LLM_ANSWER for Inspect the git log for the la]\n2. [MOCK_LLM_ANSWER for Inspect the git log for the la]\n3. [MOCK_LLM_ANSWER for Inspect the git log for the la]",
+      "memory_injected": false,
+      "llm_call_count": 5
+    }
+  },
+  {
+    "id": "VT-TYPED-28",
+    "type": "turn",
+    "prompt": "Run git status, then list all untracked python files, but do not stage or commit anything",
+    "source": "text",
+    "category": "02_voice_template_typed",
+    "expected": {
+      "intent": "MULTI_CLAUSE",
+      "execution_path": "STANDARD",
+      "tool_called": {
+        "name": "run_terminal_command",
+        "args": {
+          "command": "git status"
+        }
+      },
+      "reply_normalized": "All 2 steps completed successfully:\n1. COMMAND\n2. [MOCK_LLM_ANSWER for Run git status, then list all ]",
+      "memory_injected": false,
+      "llm_call_count": 2
+    }
+  },
+  {
+    "id": "VT-TYPED-29",
+    "type": "turn",
+    "prompt": "Check CPU and GPU utilization, compare them to the last reading, and if GPU memory is above five gigabytes warn me",
+    "source": "text",
+    "category": "02_voice_template_typed",
+    "expected": {
+      "intent": "SYSTEM_MONITOR",
+      "execution_path": "STANDARD",
+      "tool_called": {
+        "name": "system_monitor",
+        "args": {}
+      },
+      "reply_normalized": "CPU is at 15% and memory at 40%. [MOCK_LLM_ANSWER for Check CPU and GPU utilization,]",
+      "memory_injected": false,
+      "llm_call_count": 1
+    }
+  },
+  {
+    "id": "VT-TYPED-30",
+    "type": "turn",
+    "prompt": "Open my active project notes, add a bullet point about the audit remediation, and save the document",
+    "source": "text",
+    "category": "02_voice_template_typed",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "STANDARD",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for Open my active project notes, ]",
+      "memory_injected": false,
+      "llm_call_count": 2
+    }
+  },
+  {
+    "id": "VT-TYPED-31",
+    "type": "turn",
+    "prompt": "Inspect the FastAPI route handlers in app/main.py",
+    "source": "text",
+    "category": "02_voice_template_typed",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "STANDARD",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for Inspect the FastAPI route hand]",
+      "memory_injected": false,
+      "llm_call_count": 2
+    }
+  },
+  {
+    "id": "VT-TYPED-32",
+    "type": "turn",
+    "prompt": "Explain the difference between asyncio gather and TaskGroup",
+    "source": "text",
+    "category": "02_voice_template_typed",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for Explain the difference between]",
+      "memory_injected": false,
+      "llm_call_count": 1
+    }
+  },
+  {
+    "id": "VT-TYPED-33",
+    "type": "turn",
+    "prompt": "Check if sqlite3 fts5 virtual table is enabled",
+    "source": "text",
+    "category": "02_voice_template_typed",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "STANDARD",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for Check if sqlite3 fts5 virtual ]",
+      "memory_injected": false,
+      "llm_call_count": 2
+    }
+  },
+  {
+    "id": "VT-TYPED-34",
+    "type": "turn",
+    "prompt": "Run mypy on app/tools/terminal_tools.py with strict optional",
+    "source": "text",
+    "category": "02_voice_template_typed",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "STANDARD",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for Run mypy on app/tools/terminal]",
+      "memory_injected": false,
+      "llm_call_count": 2
+    }
+  },
+  {
+    "id": "VT-TYPED-35",
+    "type": "turn",
+    "prompt": "How does HTTP bearer token authentication work with JWT?",
+    "source": "text",
+    "category": "02_voice_template_typed",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for How does HTTP bearer token aut]",
+      "memory_injected": false,
+      "llm_call_count": 1
+    }
+  },
+  {
+    "id": "VT-TYPED-36",
+    "type": "turn",
+    "prompt": "Explain how Web Audio API AudioWorkletNode handles VAD frames",
+    "source": "text",
+    "category": "02_voice_template_typed",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for Explain how Web Audio API Audi]",
+      "memory_injected": false,
+      "llm_call_count": 1
+    }
+  },
+  {
+    "id": "VT-TYPED-37",
+    "type": "turn",
+    "prompt": "Find all occurrences of VoiceDiagnosticLogger in tests/conftest.py",
+    "source": "text",
+    "category": "02_voice_template_typed",
+    "expected": {
+      "intent": "WEB_SEARCH",
+      "execution_path": "STANDARD",
+      "tool_called": {
+        "name": "search_web",
+        "args": {
+          "query": "all occurrences of voicediagnosticlogger in tests/conftest.py"
+        }
+      },
+      "reply_normalized": "[{'title': 'Test Result', 'url': 'https://example.com', 'snippet': 'Relevant information.'}]",
+      "memory_injected": false,
+      "llm_call_count": 0
+    }
+  },
+  {
+    "id": "VT-TYPED-38",
+    "type": "turn",
+    "prompt": "Inspect the Flutter connection manager in android_companion/lib",
+    "source": "text",
+    "category": "02_voice_template_typed",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "STANDARD",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for Inspect the Flutter connection]",
+      "memory_injected": false,
+      "llm_call_count": 2
+    }
+  },
+  {
+    "id": "VT-TYPED-39",
+    "type": "turn",
+    "prompt": "What is the algorithmic time complexity of quickselect?",
+    "source": "text",
+    "category": "02_voice_template_typed",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for What is the algorithmic time c]",
+      "memory_injected": false,
+      "llm_call_count": 1
+    }
+  },
+  {
+    "id": "VT-TYPED-40",
+    "type": "turn",
+    "prompt": "Parse the JSON response payload from the challenge endpoint",
+    "source": "text",
+    "category": "02_voice_template_typed",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "STANDARD",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for Parse the JSON response payloa]",
+      "memory_injected": false,
+      "llm_call_count": 2
+    }
+  },
+  {
+    "id": "VT-TYPED-41",
+    "type": "turn",
+    "prompt": "What is my active project?",
+    "source": "text",
+    "category": "02_voice_template_typed",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "STANDARD",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for What is my active project?]",
+      "memory_injected": false,
+      "llm_call_count": 1
+    }
+  },
+  {
+    "id": "VT-TYPED-42",
+    "type": "turn",
+    "prompt": "What branch is it currently on?",
+    "source": "text",
+    "category": "02_voice_template_typed",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for What branch is it currently on]",
+      "memory_injected": false,
+      "llm_call_count": 1
+    }
+  },
+  {
+    "id": "VT-TYPED-43",
+    "type": "turn",
+    "prompt": "Are there any uncommitted changes?",
+    "source": "text",
+    "category": "02_voice_template_typed",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "STANDARD",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for Are there any uncommitted chan]",
+      "memory_injected": false,
+      "llm_call_count": 2
+    }
+  },
+  {
+    "id": "VT-TYPED-44",
+    "type": "turn",
+    "prompt": "Show me the diff for that file",
+    "source": "text",
+    "category": "02_voice_template_typed",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "STANDARD",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for Show me the diff for that file]",
+      "memory_injected": false,
+      "llm_call_count": 2
+    }
+  },
+  {
+    "id": "VT-TYPED-45",
+    "type": "turn",
+    "prompt": "Explain line twenty in that diff",
+    "source": "text",
+    "category": "02_voice_template_typed",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for Explain line twenty in that di]",
+      "memory_injected": false,
+      "llm_call_count": 1
+    }
+  },
+  {
+    "id": "VT-TYPED-46",
+    "type": "turn",
+    "prompt": "Can you suggest a safer way to write it?",
+    "source": "text",
+    "category": "02_voice_template_typed",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "STANDARD",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for Can you suggest a safer way to]",
+      "memory_injected": false,
+      "llm_call_count": 2
+    }
+  },
+  {
+    "id": "VT-TYPED-47",
+    "type": "turn",
+    "prompt": "Does that introduce any new dependencies?",
+    "source": "text",
+    "category": "02_voice_template_typed",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "STANDARD",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for Does that introduce any new de]",
+      "memory_injected": false,
+      "llm_call_count": 2
+    }
+  },
+  {
+    "id": "VT-TYPED-48",
+    "type": "turn",
+    "prompt": "Run the unit tests for that module",
+    "source": "text",
+    "category": "02_voice_template_typed",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "STANDARD",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for Run the unit tests for that mo]",
+      "memory_injected": false,
+      "llm_call_count": 2
+    }
+  },
+  {
+    "id": "VT-TYPED-49",
+    "type": "turn",
+    "prompt": "Did they pass?",
+    "source": "text",
+    "category": "02_voice_template_typed",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "STANDARD",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for Did they pass?]",
+      "memory_injected": false,
+      "llm_call_count": 2
+    }
+  },
+  {
+    "id": "VT-TYPED-50",
+    "type": "turn",
+    "prompt": "Commit the fix with an appropriate message",
+    "source": "text",
+    "category": "02_voice_template_typed",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "STANDARD",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for Commit the fix with an appropr]",
+      "memory_injected": false,
+      "llm_call_count": 2
+    }
+  },
+  {
+    "id": "VT-TYPED-51",
+    "type": "turn",
+    "prompt": "What time is it?",
+    "source": "text",
+    "category": "02_voice_template_typed",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "It is currently <TIME>.",
+      "memory_injected": false,
+      "llm_call_count": 0
+    }
+  },
+  {
+    "id": "VT-TYPED-52",
+    "type": "turn",
+    "prompt": "Check CPU usage",
+    "source": "text",
+    "category": "02_voice_template_typed",
+    "expected": {
+      "intent": "SYSTEM_MONITOR",
+      "execution_path": "STANDARD",
+      "tool_called": {
+        "name": "system_monitor",
+        "args": {}
+      },
+      "reply_normalized": "CPU is at 15%, memory at 40%, and disk at 50%.",
+      "memory_injected": false,
+      "llm_call_count": 0
+    }
+  },
+  {
+    "id": "VT-TYPED-53",
+    "type": "turn",
+    "prompt": "Open VS Code",
+    "source": "text",
+    "category": "02_voice_template_typed",
+    "expected": {
+      "intent": "APP_LAUNCH",
+      "execution_path": "STANDARD",
+      "tool_called": {
+        "name": "open_application",
+        "args": {
+          "app_name": "VS Code"
+        }
+      },
+      "reply_normalized": "Done.",
+      "memory_injected": false,
+      "llm_call_count": 0
+    }
+  },
+  {
+    "id": "VT-TYPED-54",
+    "type": "turn",
+    "prompt": "Cancel current task",
+    "source": "text",
+    "category": "02_voice_template_typed",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for Cancel current task]",
+      "memory_injected": false,
+      "llm_call_count": 1
+    }
+  },
+  {
+    "id": "VT-TYPED-55",
+    "type": "turn",
+    "prompt": "Take a screenshot",
+    "source": "text",
+    "category": "02_voice_template_typed",
+    "expected": {
+      "intent": "SCREEN_ANALYSIS",
+      "execution_path": "STANDARD",
+      "tool_called": {
+        "name": "capture_active_window",
+        "args": {}
+      },
+      "reply_normalized": "Screenshot saved: data/test_screenshot.png",
+      "memory_injected": false,
+      "llm_call_count": 0
+    }
+  },
+  {
+    "id": "VT-TYPED-56",
+    "type": "turn",
+    "prompt": "Hey Jarvis stop",
+    "source": "text",
+    "category": "02_voice_template_typed",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for Hey Jarvis stop]",
+      "memory_injected": false,
+      "llm_call_count": 1
+    }
+  },
+  {
+    "id": "VT-TYPED-57",
+    "type": "turn",
+    "prompt": "Cancel that",
+    "source": "text",
+    "category": "02_voice_template_typed",
+    "expected": {
+      "intent": "WORKFLOW_CONTROL",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "Nothing was running.",
+      "memory_injected": false,
+      "llm_call_count": 0
+    }
+  },
+  {
+    "id": "VT-TYPED-58",
+    "type": "turn",
+    "prompt": "Be quiet",
+    "source": "text",
+    "category": "02_voice_template_typed",
+    "expected": {
+      "intent": "WORKFLOW_CONTROL",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "Nothing was running.",
+      "memory_injected": false,
+      "llm_call_count": 0
+    }
+  },
+  {
+    "id": "VT-TYPED-59",
+    "type": "turn",
+    "prompt": "Shut up",
+    "source": "text",
+    "category": "02_voice_template_typed",
+    "expected": {
+      "intent": "WORKFLOW_CONTROL",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "Nothing was running.",
+      "memory_injected": false,
+      "llm_call_count": 0
+    }
+  },
+  {
+    "id": "VT-TYPED-60",
+    "type": "turn",
+    "prompt": "Halt",
+    "source": "text",
+    "category": "02_voice_template_typed",
+    "expected": {
+      "intent": "WORKFLOW_CONTROL",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "Nothing was running.",
+      "memory_injected": false,
+      "llm_call_count": 0
+    }
+  }
+]

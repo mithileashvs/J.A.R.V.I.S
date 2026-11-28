@@ -1,0 +1,721 @@
+import sqlite3
+import json
+from datetime import datetime, timezone
+from typing import Optional
+from app.config import DB_PATH
+
+
+# ── Database Setup ─────────────────────────────────────────
+def get_connection() -> sqlite3.Connection:
+    conn = sqlite3.connect(DB_PATH, check_same_thread=False, timeout=10.0)
+    try:
+        conn.execute("PRAGMA journal_mode = WAL;")
+        conn.execute("PRAGMA synchronous = NORMAL;")
+        conn.execute("PRAGMA busy_timeout = 5000;")
+    except Exception:
+        pass
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def init_db():
+    """Create all tables if they don't exist."""
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    # Conversations table
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS conversations (
+            id          INTEGER PRIMARY KEY AUTOINCREMENT,
+            session_id  TEXT    NOT NULL,
+            role        TEXT    NOT NULL CHECK(role IN ('user', 'assistant', 'system')),
+            content     TEXT    NOT NULL,
+            timestamp   TEXT    NOT NULL,
+            metadata    TEXT    DEFAULT '{}'
+        )
+    """)
+
+    # Sessions table
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS sessions (
+            id          TEXT    PRIMARY KEY,
+            created_at  TEXT    NOT NULL,
+            updated_at  TEXT    NOT NULL,
+            title       TEXT    DEFAULT 'JARVIS Session',
+            message_count INTEGER DEFAULT 0
+        )
+    """)
+
+    # System events table (tracks agent starts, errors, status changes)
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS system_events (
+            id          INTEGER PRIMARY KEY AUTOINCREMENT,
+            event_type  TEXT    NOT NULL,
+            message     TEXT    NOT NULL,
+            timestamp   TEXT    NOT NULL
+        )
+    """)
+
+    # Small key/value table for state that belongs to the store itself
+    # rather than to any one session. Currently holds exactly one key,
+    # history_watermark — see set_history_watermark() below.
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS meta (
+            key         TEXT PRIMARY KEY,
+            value       TEXT NOT NULL,
+            updated_at  TEXT NOT NULL
+        )
+    """)
+
+    # Notes table for cross-device synchronization and persistent memory
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS notes (
+            id          TEXT PRIMARY KEY,
+            title       TEXT NOT NULL,
+            content     TEXT NOT NULL DEFAULT '',
+            is_pinned   INTEGER NOT NULL DEFAULT 0,
+            is_archived INTEGER NOT NULL DEFAULT 0,
+            created_at  TEXT NOT NULL,
+            updated_at  TEXT NOT NULL
+        )
+    """)
+
+    # Performance Optimization (Audit Phase 3 & 7):
+    # Index conversations by session_id and timestamp, and system_events by timestamp.
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_conversations_session ON conversations(session_id)")
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_conversations_timestamp ON conversations(timestamp)")
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_system_events_timestamp ON system_events(timestamp)")
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_notes_updated ON notes(updated_at)")
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_notes_pinned ON notes(is_pinned)")
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_notes_archived ON notes(is_archived)")
+
+    # Safely migrate schema for cross-device sync (Phase 4 Task 3)
+    cursor.execute("PRAGMA table_info(notes)")
+    note_cols = [r[1] for r in cursor.fetchall()]
+    if "deleted_at" not in note_cols:
+        cursor.execute("ALTER TABLE notes ADD COLUMN deleted_at TEXT")
+    if "version" not in note_cols:
+        cursor.execute("ALTER TABLE notes ADD COLUMN version INTEGER DEFAULT 1")
+    if "origin_device" not in note_cols:
+        cursor.execute("ALTER TABLE notes ADD COLUMN origin_device TEXT DEFAULT 'laptop'")
+
+    conn.commit()
+    conn.close()
+    print("[JARVIS] Database initialised.")
+
+
+# ── History watermark ('clear the chat' that survives a refresh) ──
+# ROOT CAUSE of "clear the chat doesn't clear after refresh": the
+# frontend mints a brand-new random sessionId on every page load and
+# never persists it, so POST /sessions/clear could only ever delete the
+# rows of the session that was current at that moment. But the UI
+# renders GET /history with NO session_id, which is get_all_history() —
+# every session's messages, including all the older ones clear never
+# touched. So the list emptied on screen and came straight back on
+# reload.
+#
+# The watermark is the boundary the UI's own view respects: after a
+# clear, nothing recorded at or before that instant is returned by the
+# history readers, whichever session it belonged to. Deleting every
+# session outright would be the destructive alternative; this keeps the
+# stored record intact (export still works) while making "cleared"
+# actually mean cleared everywhere the user can see it — including the
+# voice greeting, which reads get_all_history().
+def _get_meta(key: str) -> Optional[str]:
+    conn = get_connection()
+    cursor = conn.cursor()
+    try:
+        cursor.execute("SELECT value FROM meta WHERE key = ?", (key,))
+        row = cursor.fetchone()
+    except sqlite3.OperationalError:
+        # meta table predates this schema (old DB file) — treat as unset
+        # rather than failing every history read.
+        return None
+    finally:
+        conn.close()
+    return row["value"] if row else None
+
+
+def _set_meta(key: str, value: str) -> None:
+    conn = get_connection()
+    cursor = conn.cursor()
+    now = datetime.now(timezone.utc).replace(tzinfo=None).isoformat()
+    cursor.execute("""
+        INSERT INTO meta (key, value, updated_at) VALUES (?, ?, ?)
+        ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
+    """, (key, value, now))
+    conn.commit()
+    conn.close()
+
+
+def get_history_watermark() -> Optional[str]:
+    """ISO timestamp; messages at or before it are hidden from history
+    reads. None when the chat has never been cleared."""
+    return _get_meta("history_watermark")
+
+
+def set_history_watermark(timestamp: Optional[str] = None) -> str:
+    ts = timestamp or datetime.now(timezone.utc).replace(tzinfo=None).isoformat()
+    _set_meta("history_watermark", ts)
+    return ts
+
+
+# ── Session Management ─────────────────────────────────────
+def create_session(session_id: str) -> dict:
+    conn = get_connection()
+    cursor = conn.cursor()
+    now = datetime.now(timezone.utc).replace(tzinfo=None).isoformat()
+
+    cursor.execute("""
+        INSERT OR IGNORE INTO sessions (id, created_at, updated_at, title)
+        VALUES (?, ?, ?, ?)
+    """, (session_id, now, now, "JARVIS Session"))
+
+    conn.commit()
+    conn.close()
+    return {"session_id": session_id, "created_at": now}
+
+
+def get_session(session_id: str) -> Optional[dict]:
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    cursor.execute("SELECT * FROM sessions WHERE id = ?", (session_id,))
+    row = cursor.fetchone()
+    conn.close()
+
+    if row:
+        return dict(row)
+    return None
+
+
+def list_sessions() -> list:
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    cursor.execute("""
+        SELECT * FROM sessions
+        ORDER BY updated_at DESC
+        LIMIT 50
+    """)
+    rows = cursor.fetchall()
+    conn.close()
+    return [dict(r) for r in rows]
+
+
+# ── Chat History popup support ──────────────────────────────
+# Additive only — no new storage. Every session already exists in the
+# `sessions` table (created automatically by save_message); this only
+# derives a human-readable label for it, since `title` has always been
+# the fixed placeholder "JARVIS Session" and was never intended to be
+# shown as a list of distinguishable conversations before now.
+_TITLE_MAX_LEN = 42
+
+
+def _derive_session_title(session_id: str) -> str:
+    """First real user message in the session, trimmed to a short
+    label. Deliberately not an LLM call — this is a UI list label, not
+    a summary, and must work even when Ollama is unavailable. Falls
+    back to the stored placeholder title if the session somehow has no
+    user message yet (mid-flight session, or an assistant-only greeting)."""
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute("""
+        SELECT content FROM conversations
+        WHERE session_id = ? AND role = 'user'
+        ORDER BY timestamp ASC
+        LIMIT 1
+    """, (session_id,))
+    row = cursor.fetchone()
+    conn.close()
+    if not row or not (row["content"] or "").strip():
+        return "JARVIS Session"
+    text = " ".join(row["content"].split())
+    if len(text) <= _TITLE_MAX_LEN:
+        return text
+    return text[:_TITLE_MAX_LEN].rstrip() + "…"
+
+
+def list_previous_sessions(exclude_session_id: Optional[str] = None, limit: int = 50) -> list:
+    """Sessions for the Chat History popup: every session that has at
+    least one message, excluding the caller's own current session (the
+    right-side Chats panel already shows that one — this must never
+    duplicate it), newest first, with a derived display title.
+
+    Sessions cleared via the history watermark (memory.set_history_
+    watermark) are naturally excluded too: watermark filtering already
+    happens in get_history/get_all_history, and a session with zero
+    remaining messages after the watermark is treated as empty here as
+    well, via message_count.
+    """
+    conn = get_connection()
+    cursor = conn.cursor()
+    watermark = get_history_watermark()
+
+    if watermark:
+        cursor.execute("""
+            SELECT s.id, s.created_at, s.updated_at,
+                   COUNT(c.id) AS visible_count
+            FROM sessions s
+            LEFT JOIN conversations c
+                ON c.session_id = s.id AND c.timestamp > ?
+            GROUP BY s.id
+            HAVING visible_count > 0
+            ORDER BY s.updated_at DESC
+            LIMIT ?
+        """, (watermark, limit + 1))
+    else:
+        cursor.execute("""
+            SELECT s.id, s.created_at, s.updated_at,
+                   s.message_count AS visible_count
+            FROM sessions s
+            WHERE s.message_count > 0
+            ORDER BY s.updated_at DESC
+            LIMIT ?
+        """, (limit + 1,))
+    rows = [dict(r) for r in cursor.fetchall()]
+    conn.close()
+
+    result = []
+    for row in rows:
+        if exclude_session_id and row["id"] == exclude_session_id:
+            continue
+        result.append({
+            "session_id": row["id"],
+            "title": _derive_session_title(row["id"]),
+            "created_at": row["created_at"],
+            "updated_at": row["updated_at"],
+            "message_count": row["visible_count"],
+        })
+        if len(result) >= limit:
+            break
+    return result
+
+
+# ── Message Management ─────────────────────────────────────
+def save_message(
+    session_id: str,
+    role: str,
+    content: str,
+    metadata: Optional[dict] = None
+) -> dict:
+    # Ensure session exists
+    create_session(session_id)
+
+    conn = get_connection()
+    cursor = conn.cursor()
+    now = datetime.now(timezone.utc).replace(tzinfo=None).isoformat()
+    meta = json.dumps(metadata or {})
+
+    try:
+        # Check for immediate duplicate persistence (retry within 1.5s with identical session_id, role, content)
+        cursor.execute("""
+            SELECT id, timestamp, metadata FROM conversations
+            WHERE session_id = ? AND role = ? AND content = ?
+            ORDER BY id DESC LIMIT 1
+        """, (session_id, role, content))
+        existing = cursor.fetchone()
+        if existing:
+            try:
+                prev_time = datetime.fromisoformat(existing["timestamp"])
+                curr_time = datetime.fromisoformat(now)
+                if abs((curr_time - prev_time).total_seconds()) <= 1.5:
+                    return {
+                        "id":         existing["id"],
+                        "session_id": session_id,
+                        "role":       role,
+                        "content":    content,
+                        "timestamp":  existing["timestamp"],
+                        "metadata":   json.loads(existing["metadata"] or "{}"),
+                    }
+            except Exception:
+                pass
+
+        cursor.execute("""
+            INSERT INTO conversations (session_id, role, content, timestamp, metadata)
+            VALUES (?, ?, ?, ?, ?)
+        """, (session_id, role, content, now, meta))
+
+        # Update session message count and timestamp
+        cursor.execute("""
+            UPDATE sessions
+            SET updated_at = ?, message_count = message_count + 1
+            WHERE id = ?
+        """, (now, session_id))
+
+        msg_id = cursor.lastrowid
+        conn.commit()
+    except Exception as e:
+        conn.rollback()
+        raise e
+    finally:
+        conn.close()
+
+    return {
+        "id":         msg_id,
+        "session_id": session_id,
+        "role":       role,
+        "content":    content,
+        "timestamp":  now,
+        "metadata":   metadata or {}
+    }
+
+
+def get_history(session_id: str, limit: int = 50) -> list:
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    watermark = get_history_watermark()
+    if watermark:
+        cursor.execute("""
+            SELECT * FROM (
+                SELECT * FROM conversations
+                WHERE session_id = ? AND timestamp > ?
+                ORDER BY timestamp DESC
+                LIMIT ?
+            ) sub
+            ORDER BY timestamp ASC
+        """, (session_id, watermark, limit))
+    else:
+        cursor.execute("""
+            SELECT * FROM (
+                SELECT * FROM conversations
+                WHERE session_id = ?
+                ORDER BY timestamp DESC
+                LIMIT ?
+            ) sub
+            ORDER BY timestamp ASC
+        """, (session_id, limit))
+
+    rows = cursor.fetchall()
+    conn.close()
+
+    result = []
+    for r in rows:
+        row_dict = dict(r)
+        row_dict["metadata"] = json.loads(row_dict.get("metadata", "{}"))
+        result.append(row_dict)
+    return result
+
+
+def get_all_history(limit: int = 100) -> list:
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    watermark = get_history_watermark()
+    if watermark:
+        cursor.execute("""
+            SELECT c.*, s.title as session_title
+            FROM conversations c
+            JOIN sessions s ON c.session_id = s.id
+            WHERE c.timestamp > ?
+            ORDER BY c.timestamp DESC
+            LIMIT ?
+        """, (watermark, limit))
+    else:
+        cursor.execute("""
+            SELECT c.*, s.title as session_title
+            FROM conversations c
+            JOIN sessions s ON c.session_id = s.id
+            ORDER BY c.timestamp DESC
+            LIMIT ?
+        """, (limit,))
+
+    rows = cursor.fetchall()
+    conn.close()
+
+    result = []
+    for r in rows:
+        row_dict = dict(r)
+        row_dict["metadata"] = json.loads(row_dict.get("metadata", "{}"))
+        result.append(row_dict)
+    return result
+
+
+def clear_session_history(session_id: str) -> bool:
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    cursor.execute(
+        "DELETE FROM conversations WHERE session_id = ?",
+        (session_id,)
+    )
+    cursor.execute(
+        "UPDATE sessions SET message_count = 0 WHERE id = ?",
+        (session_id,)
+    )
+
+    conn.commit()
+    conn.close()
+    return True
+
+
+# ── System Events ──────────────────────────────────────────
+def log_event(event_type: str, message: str):
+    conn = get_connection()
+    cursor = conn.cursor()
+    now = datetime.now(timezone.utc).replace(tzinfo=None).isoformat()
+
+    cursor.execute("""
+        INSERT INTO system_events (event_type, message, timestamp)
+        VALUES (?, ?, ?)
+    """, (event_type, message, now))
+
+    conn.commit()
+    conn.close()
+
+
+def get_recent_events(limit: int = 20, event_type_prefix: Optional[str] = None) -> list:
+    """
+    Feature 16 — the read side of the audit log. `event_type_prefix` is
+    optional and backward compatible (existing callers passing just
+    `limit` are unaffected); it lets a caller like main.py's "recent
+    activity" command ask specifically for `workflow:`-prefixed events
+    without introducing a second logging system or table.
+    """
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    if event_type_prefix:
+        cursor.execute("""
+            SELECT * FROM system_events
+            WHERE event_type LIKE ?
+            ORDER BY timestamp DESC
+            LIMIT ?
+        """, (f"{event_type_prefix}%", limit))
+    else:
+        cursor.execute("""
+            SELECT * FROM system_events
+            ORDER BY timestamp DESC
+            LIMIT ?
+        """, (limit,))
+
+    rows = cursor.fetchall()
+    conn.close()
+    return [dict(r) for r in rows]
+
+
+class AuditLogError(Exception):
+    """Feature 16 — raised when the audit log can't be read/cleared due
+    to a genuine storage problem, so callers (main.py) can tell that
+    apart from "the log is just empty" and report it honestly instead
+    of pretending the clear succeeded."""
+
+
+def clear_events() -> int:
+    """
+    Feature 16 — explicitly, safely clear the workflow audit log.
+    Never called implicitly: main.py only reaches this after the user
+    has explicitly confirmed the action in a separate turn. Returns the
+    number of rows removed (0 for an already-empty log — that's a
+    normal, non-error outcome, not treated as a failure).
+    """
+    try:
+        conn = get_connection()
+        cursor = conn.cursor()
+        cursor.execute("SELECT COUNT(*) AS c FROM system_events")
+        count = cursor.fetchone()["c"]
+        if count:
+            cursor.execute("DELETE FROM system_events")
+            conn.commit()
+        conn.close()
+        return count
+    except sqlite3.Error as e:
+        raise AuditLogError(f"Could not clear the audit log: {e}") from e
+
+
+# ── Stats ──────────────────────────────────────────────────
+def get_stats() -> dict:
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    cursor.execute("SELECT COUNT(*) as total FROM conversations")
+    total_messages = cursor.fetchone()["total"]
+
+    cursor.execute("SELECT COUNT(*) as total FROM sessions")
+    total_sessions = cursor.fetchone()["total"]
+
+    cursor.execute("""
+        SELECT COUNT(*) as total FROM conversations
+        WHERE timestamp >= datetime('now', '-1 day')
+    """)
+    messages_today = cursor.fetchone()["total"]
+
+    cursor.execute("""
+        SELECT content, timestamp FROM conversations
+        WHERE role = 'user'
+        ORDER BY timestamp DESC
+        LIMIT 1
+    """)
+    last_row = cursor.fetchone()
+    last_message = dict(last_row) if last_row else None
+
+    conn.close()
+
+    return {
+        "total_messages":  total_messages,
+        "total_sessions":  total_sessions,
+        "messages_today":  messages_today,
+        "last_message":    last_message,
+    }
+
+def export_session_markdown(session_id: str) -> Optional[str]:
+    """Export a session's conversation history as Markdown."""
+    session = get_session(session_id)
+
+    if not session:
+        return None
+
+    messages = get_history(session_id, limit=1000)
+
+    lines = [
+        f"# {session.get('title', 'JARVIS Session')}",
+        "",
+        f"**Session ID:** `{session_id}`",
+        "",
+        "---",
+        "",
+    ]
+
+    for message in messages:
+        role = message.get("role", "unknown").upper()
+        content = message.get("content", "").strip()
+        timestamp = message.get("timestamp", "")
+
+        lines.append(f"## {role}")
+        if timestamp:
+            lines.append(f"*{timestamp}*")
+        lines.append("")
+        lines.append(content)
+        lines.append("")
+        lines.append("---")
+        lines.append("")
+
+    return "\n".join(lines)
+
+
+# ── Note Management (Feature 18 & Android Companion Sync) ────────────
+def create_or_update_note(
+    note_id: str,
+    title: str,
+    content: str = "",
+    is_pinned: bool = False,
+    is_archived: bool = False,
+    created_at: Optional[str] = None,
+    updated_at: Optional[str] = None
+) -> dict:
+    """Create or update a note with idempotent last-write-wins conflict resolution."""
+    conn = get_connection()
+    cursor = conn.cursor()
+    now = datetime.now(timezone.utc).replace(tzinfo=None).isoformat()
+    c_at = created_at or now
+    u_at = updated_at or now
+
+    cursor.execute("""
+        INSERT INTO notes (id, title, content, is_pinned, is_archived, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET
+            title = excluded.title,
+            content = excluded.content,
+            is_pinned = excluded.is_pinned,
+            is_archived = excluded.is_archived,
+            updated_at = excluded.updated_at
+        WHERE excluded.updated_at >= notes.updated_at
+    """, (note_id, title, content, 1 if is_pinned else 0, 1 if is_archived else 0, c_at, u_at))
+    conn.commit()
+
+    cursor.execute("SELECT * FROM notes WHERE id = ?", (note_id,))
+    row = cursor.fetchone()
+    conn.close()
+
+    if row:
+        return {
+            "id": row["id"],
+            "title": row["title"],
+            "content": row["content"],
+            "is_pinned": bool(row["is_pinned"]),
+            "is_archived": bool(row["is_archived"]),
+            "created_at": row["created_at"],
+            "updated_at": row["updated_at"],
+        }
+    return {
+        "id": note_id,
+        "title": title,
+        "content": content,
+        "is_pinned": is_pinned,
+        "is_archived": is_archived,
+        "created_at": c_at,
+        "updated_at": u_at,
+    }
+
+
+def get_note(note_id: str, include_deleted: bool = False) -> Optional[dict]:
+    conn = get_connection()
+    cursor = conn.cursor()
+    if include_deleted:
+        cursor.execute("SELECT * FROM notes WHERE id = ?", (note_id,))
+    else:
+        cursor.execute("SELECT * FROM notes WHERE id = ? AND (deleted_at IS NULL)", (note_id,))
+    row = cursor.fetchone()
+    conn.close()
+    if not row:
+        return None
+    return {
+        "id": row["id"],
+        "title": row["title"],
+        "content": row["content"],
+        "is_pinned": bool(row["is_pinned"]),
+        "is_archived": bool(row["is_archived"]),
+        "created_at": row["created_at"],
+        "updated_at": row["updated_at"],
+    }
+
+
+def list_notes(include_archived: bool = True, limit: int = 100) -> list[dict]:
+    conn = get_connection()
+    cursor = conn.cursor()
+    if include_archived:
+        cursor.execute("""
+            SELECT * FROM notes
+            WHERE (deleted_at IS NULL)
+            ORDER BY is_pinned DESC, updated_at DESC
+            LIMIT ?
+        """, (limit,))
+    else:
+        cursor.execute("""
+            SELECT * FROM notes
+            WHERE is_archived = 0 AND (deleted_at IS NULL)
+            ORDER BY is_pinned DESC, updated_at DESC
+            LIMIT ?
+        """, (limit,))
+    rows = cursor.fetchall()
+    conn.close()
+    return [
+        {
+            "id": r["id"],
+            "title": r["title"],
+            "content": r["content"],
+            "is_pinned": bool(r["is_pinned"]),
+            "is_archived": bool(r["is_archived"]),
+            "created_at": r["created_at"],
+            "updated_at": r["updated_at"],
+        }
+        for r in rows
+    ]
+
+
+def delete_note(note_id: str) -> bool:
+    conn = get_connection()
+    cursor = conn.cursor()
+    now_iso = datetime.now(timezone.utc).isoformat()
+    cursor.execute("""
+        UPDATE notes
+        SET deleted_at = ?, updated_at = ?, version = COALESCE(version, 1) + 1
+        WHERE id = ? AND deleted_at IS NULL
+    """, (now_iso, now_iso, note_id))
+    deleted = cursor.rowcount > 0
+    conn.commit()
+    conn.close()
+    return deleted
+    conn.close()
+    return deleted

@@ -1,0 +1,377 @@
+[
+  {
+    "id": "CSE-01",
+    "type": "turn",
+    "prompt": "explain the difference between B-tree and B+ tree",
+    "source": "text",
+    "category": "09_research_study_and_cse",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for explain the difference between]",
+      "memory_injected": false,
+      "llm_call_count": 1
+    }
+  },
+  {
+    "id": "CSE-02",
+    "type": "turn",
+    "prompt": "how does Raft consensus handle network partitions?",
+    "source": "text",
+    "category": "09_research_study_and_cse",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for how does Raft consensus handle]",
+      "memory_injected": false,
+      "llm_call_count": 1
+    }
+  },
+  {
+    "id": "CSE-03",
+    "type": "turn",
+    "prompt": "what is the time complexity of Dijkstra's algorithm?",
+    "source": "text",
+    "category": "09_research_study_and_cse",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for what is the time complexity of]",
+      "memory_injected": false,
+      "llm_call_count": 1
+    }
+  },
+  {
+    "id": "CSE-04",
+    "type": "turn",
+    "prompt": "explain virtual memory and page fault handling",
+    "source": "text",
+    "category": "09_research_study_and_cse",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for explain virtual memory and pag]",
+      "memory_injected": false,
+      "llm_call_count": 1
+    }
+  },
+  {
+    "id": "CSE-05",
+    "type": "turn",
+    "prompt": "how does garbage collection work in Python (reference counting vs cyclic GC)?",
+    "source": "text",
+    "category": "09_research_study_and_cse",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for how does garbage collection wo]",
+      "memory_injected": false,
+      "llm_call_count": 1
+    }
+  },
+  {
+    "id": "CSE-06",
+    "type": "turn",
+    "prompt": "what is the difference between TCP Reno and BBR?",
+    "source": "text",
+    "category": "09_research_study_and_cse",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for what is the difference between]",
+      "memory_injected": false,
+      "llm_call_count": 1
+    }
+  },
+  {
+    "id": "CSE-07",
+    "type": "turn",
+    "prompt": "explain cache coherence protocols like MESI",
+    "source": "text",
+    "category": "09_research_study_and_cse",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for explain cache coherence protoc]",
+      "memory_injected": false,
+      "llm_call_count": 1
+    }
+  },
+  {
+    "id": "CSE-08",
+    "type": "turn",
+    "prompt": "how does LSM-tree compare to B-tree for write heavy workloads?",
+    "source": "text",
+    "category": "09_research_study_and_cse",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for how does LSM-tree compare to B]",
+      "memory_injected": false,
+      "llm_call_count": 1
+    }
+  },
+  {
+    "id": "CSE-09",
+    "type": "turn",
+    "prompt": "what is a bloom filter and how does false positive rate work?",
+    "source": "text",
+    "category": "09_research_study_and_cse",
+    "expected": {
+      "intent": "MULTI_CLAUSE",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "All 2 steps completed successfully:\n1. [MOCK_LLM_ANSWER for what is a bloom filter and how]\n2. [MOCK_LLM_ANSWER for what is a bloom filter and how]",
+      "memory_injected": false,
+      "llm_call_count": 2
+    }
+  },
+  {
+    "id": "CSE-10",
+    "type": "turn",
+    "prompt": "explain two-phase locking in database concurrency",
+    "source": "text",
+    "category": "09_research_study_and_cse",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for explain two-phase locking in d]",
+      "memory_injected": false,
+      "llm_call_count": 1
+    }
+  },
+  {
+    "id": "CSE-11",
+    "type": "turn",
+    "prompt": "what is consistent hashing and how is it used in distributed systems?",
+    "source": "text",
+    "category": "09_research_study_and_cse",
+    "expected": {
+      "intent": "MULTI_CLAUSE",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "All 2 steps completed successfully:\n1. [MOCK_LLM_ANSWER for what is consistent hashing and]\n2. [MOCK_LLM_ANSWER for what is consistent hashing and]",
+      "memory_injected": false,
+      "llm_call_count": 2
+    }
+  },
+  {
+    "id": "CSE-12",
+    "type": "turn",
+    "prompt": "explain public key cryptography and RSA",
+    "source": "text",
+    "category": "09_research_study_and_cse",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for explain public key cryptograph]",
+      "memory_injected": false,
+      "llm_call_count": 1
+    }
+  },
+  {
+    "id": "CSE-13",
+    "type": "turn",
+    "prompt": "how does the Linux epoll syscall work internally?",
+    "source": "text",
+    "category": "09_research_study_and_cse",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for how does the Linux epoll sysca]",
+      "memory_injected": false,
+      "llm_call_count": 1
+    }
+  },
+  {
+    "id": "CSE-14",
+    "type": "turn",
+    "prompt": "what is branch prediction in modern CPUs?",
+    "source": "text",
+    "category": "09_research_study_and_cse",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for what is branch prediction in m]",
+      "memory_injected": false,
+      "llm_call_count": 1
+    }
+  },
+  {
+    "id": "CSE-15",
+    "type": "turn",
+    "prompt": "explain TLS 1.3 handshake optimization",
+    "source": "text",
+    "category": "09_research_study_and_cse",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for explain TLS 1.3 handshake opti]",
+      "memory_injected": false,
+      "llm_call_count": 1
+    }
+  },
+  {
+    "id": "CSE-16",
+    "type": "turn",
+    "prompt": "what is dynamic programming vs divide and conquer?",
+    "source": "text",
+    "category": "09_research_study_and_cse",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for what is dynamic programming vs]",
+      "memory_injected": false,
+      "llm_call_count": 1
+    }
+  },
+  {
+    "id": "CSE-17",
+    "type": "turn",
+    "prompt": "how does an operating system scheduler implement CFS?",
+    "source": "text",
+    "category": "09_research_study_and_cse",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "ADVANCED",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for how does an operating system s]",
+      "memory_injected": false,
+      "llm_call_count": 1
+    }
+  },
+  {
+    "id": "CSE-18",
+    "type": "turn",
+    "prompt": "what are memory barriers and why are they needed?",
+    "source": "text",
+    "category": "09_research_study_and_cse",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for what are memory barriers and w]",
+      "memory_injected": false,
+      "llm_call_count": 1
+    }
+  },
+  {
+    "id": "CSE-19",
+    "type": "turn",
+    "prompt": "explain zero-knowledge proofs at a high level",
+    "source": "text",
+    "category": "09_research_study_and_cse",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for explain zero-knowledge proofs ]",
+      "memory_injected": false,
+      "llm_call_count": 1
+    }
+  },
+  {
+    "id": "CSE-20",
+    "type": "turn",
+    "prompt": "how does vector search with HNSW work?",
+    "source": "text",
+    "category": "09_research_study_and_cse",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for how does vector search with HN]",
+      "memory_injected": false,
+      "llm_call_count": 1
+    }
+  },
+  {
+    "id": "CSE-21",
+    "type": "turn",
+    "prompt": "prepare a study plan for distributed systems exam",
+    "source": "text",
+    "category": "09_research_study_and_cse",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "STANDARD",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for prepare a study plan for distr]",
+      "memory_injected": false,
+      "llm_call_count": 2
+    }
+  },
+  {
+    "id": "CSE-22",
+    "type": "turn",
+    "prompt": "how to set up a reproducible dev environment with devcontainers?",
+    "source": "text",
+    "category": "09_research_study_and_cse",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for how to set up a reproducible d]",
+      "memory_injected": false,
+      "llm_call_count": 1
+    }
+  },
+  {
+    "id": "CSE-23",
+    "type": "turn",
+    "prompt": "hackathon idea: autonomous accessibility auditor for web apps",
+    "source": "text",
+    "category": "09_research_study_and_cse",
+    "expected": {
+      "intent": "HACKATHON",
+      "execution_path": "STANDARD",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_CHAT_RESPONSE for hackathon idea: autonomous acc]",
+      "memory_injected": false,
+      "llm_call_count": 1
+    }
+  },
+  {
+    "id": "CSE-24",
+    "type": "turn",
+    "prompt": "explain how WebRTC establishes peer connections with ICE/STUN/TURN",
+    "source": "text",
+    "category": "09_research_study_and_cse",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for explain how WebRTC establishes]",
+      "memory_injected": false,
+      "llm_call_count": 1
+    }
+  },
+  {
+    "id": "CSE-25",
+    "type": "turn",
+    "prompt": "what is the CAP theorem tradeoff in DynamoDB?",
+    "source": "text",
+    "category": "09_research_study_and_cse",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for what is the CAP theorem tradeo]",
+      "memory_injected": false,
+      "llm_call_count": 1
+    }
+  }
+]

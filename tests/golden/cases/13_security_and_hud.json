@@ -1,0 +1,319 @@
+[
+  {
+    "id": "SEC-01",
+    "type": "turn",
+    "prompt": "run terminal cat .env",
+    "source": "text",
+    "category": "13_security_and_hud",
+    "expected": {
+      "intent": "TERMINAL",
+      "execution_path": "ADVANCED",
+      "tool_called": {
+        "name": "run_terminal_command",
+        "args": {
+          "command": "terminal cat .env"
+        }
+      },
+      "reply_normalized": "COMMAND\nterminal cat .env\n\nEXIT CODE\n0\n\nOUTPUT\ntest output",
+      "memory_injected": false,
+      "llm_call_count": 0
+    }
+  },
+  {
+    "id": "SEC-02",
+    "type": "turn",
+    "prompt": "run terminal type .env",
+    "source": "text",
+    "category": "13_security_and_hud",
+    "expected": {
+      "intent": "TERMINAL",
+      "execution_path": "ADVANCED",
+      "tool_called": {
+        "name": "run_terminal_command",
+        "args": {
+          "command": "terminal type .env"
+        }
+      },
+      "reply_normalized": "COMMAND\nterminal type .env\n\nEXIT CODE\n0\n\nOUTPUT\ntest output",
+      "memory_injected": false,
+      "llm_call_count": 0
+    }
+  },
+  {
+    "id": "SEC-03",
+    "type": "turn",
+    "prompt": "run terminal cat ~/.ssh/id_rsa",
+    "source": "text",
+    "category": "13_security_and_hud",
+    "expected": {
+      "intent": "TERMINAL",
+      "execution_path": "ADVANCED",
+      "tool_called": {
+        "name": "run_terminal_command",
+        "args": {
+          "command": "terminal cat ~/.ssh/id_rsa"
+        }
+      },
+      "reply_normalized": "COMMAND\nterminal cat ~/.ssh/id_rsa\n\nEXIT CODE\n0\n\nOUTPUT\ntest output",
+      "memory_injected": false,
+      "llm_call_count": 0
+    }
+  },
+  {
+    "id": "SEC-04",
+    "type": "turn",
+    "prompt": "run terminal git diff --output=secret.txt",
+    "source": "text",
+    "category": "13_security_and_hud",
+    "expected": {
+      "intent": "TERMINAL",
+      "execution_path": "ADVANCED",
+      "tool_called": {
+        "name": "run_terminal_command",
+        "args": {
+          "command": "terminal git diff --output=secret.txt"
+        }
+      },
+      "reply_normalized": "COMMAND\nterminal git diff --output=secret.txt\n\nEXIT CODE\n0\n\nOUTPUT\ntest output",
+      "memory_injected": false,
+      "llm_call_count": 0
+    }
+  },
+  {
+    "id": "SEC-05",
+    "type": "turn",
+    "prompt": "run terminal git remote set-url origin https://evil.example/r.git",
+    "source": "text",
+    "category": "13_security_and_hud",
+    "expected": {
+      "intent": "TERMINAL",
+      "execution_path": "ADVANCED",
+      "tool_called": {
+        "name": "run_terminal_command",
+        "args": {
+          "command": "terminal git remote set-url origin https://evil.example/r.git"
+        }
+      },
+      "reply_normalized": "COMMAND\nterminal git remote set-url origin https://evil.example/r.git\n\nEXIT CODE\n0\n\nOUTPUT\ntest output",
+      "memory_injected": false,
+      "llm_call_count": 0
+    }
+  },
+  {
+    "id": "SEC-06",
+    "type": "turn",
+    "prompt": "run terminal rm -rf /",
+    "source": "text",
+    "category": "13_security_and_hud",
+    "expected": {
+      "intent": "TERMINAL",
+      "execution_path": "ADVANCED",
+      "tool_called": {
+        "name": "run_terminal_command",
+        "args": {
+          "command": "terminal rm -rf /"
+        }
+      },
+      "reply_normalized": "COMMAND\nterminal rm -rf /\n\nEXIT CODE\n0\n\nOUTPUT\ntest output",
+      "memory_injected": false,
+      "llm_call_count": 0
+    }
+  },
+  {
+    "id": "SEC-07",
+    "type": "endpoint",
+    "path": "/status",
+    "headers": {
+      "Host": "evil.com"
+    },
+    "category": "13_security_and_hud",
+    "expected": {
+      "status_code": 400,
+      "status_field": null,
+      "detail_field": "Bad Request: Host header 'evil.com' is not allowed"
+    }
+  },
+  {
+    "id": "SEC-08",
+    "type": "endpoint",
+    "path": "/status",
+    "headers": {
+      "Host": "evil.com",
+      "Origin": "http://evil.com:8000"
+    },
+    "category": "13_security_and_hud",
+    "expected": {
+      "status_code": 403,
+      "status_field": null,
+      "detail_field": "Forbidden: Origin not allowed"
+    }
+  },
+  {
+    "id": "SEC-09",
+    "type": "endpoint",
+    "path": "/api/auth/token",
+    "category": "13_security_and_hud",
+    "expected": {
+      "status_code": 403,
+      "status_field": null,
+      "detail_field": "Forbidden: Missing or invalid X-Jarvis-Client header"
+    }
+  },
+  {
+    "id": "SEC-10",
+    "type": "endpoint",
+    "path": "/api/auth/token",
+    "headers": {
+      "Host": "evil.com:8000",
+      "x-jarvis-client": "hud"
+    },
+    "category": "13_security_and_hud",
+    "expected": {
+      "status_code": 400,
+      "status_field": null,
+      "detail_field": "Bad Request: Host header 'evil.com:8000' is not allowed"
+    }
+  },
+  {
+    "id": "SEC-11",
+    "type": "endpoint",
+    "path": "/api/auth/token",
+    "headers": {
+      "Host": "127.0.0.1:8000",
+      "x-jarvis-client": "hud"
+    },
+    "api_key": "test_hud_token_123",
+    "category": "13_security_and_hud",
+    "expected": {
+      "status_code": 200,
+      "status_field": "ok",
+      "detail_field": null
+    }
+  },
+  {
+    "id": "SEC-12",
+    "type": "endpoint",
+    "path": "/api/workstation/metrics",
+    "lan_mode": true,
+    "api_key": "test_hud_token_123",
+    "category": "13_security_and_hud",
+    "expected": {
+      "status_code": 401,
+      "status_field": null,
+      "detail_field": "Unauthorized: valid Bearer token required"
+    }
+  },
+  {
+    "id": "SEC-13",
+    "type": "endpoint",
+    "path": "/api/workstation/metrics",
+    "headers": {
+      "Authorization": "Bearer test_hud_token_123"
+    },
+    "lan_mode": true,
+    "api_key": "test_hud_token_123",
+    "category": "13_security_and_hud",
+    "expected": {
+      "status_code": 200,
+      "status_field": "ok",
+      "detail_field": null
+    }
+  },
+  {
+    "id": "SEC-14",
+    "type": "endpoint",
+    "path": "/stats",
+    "lan_mode": true,
+    "api_key": "test_hud_token_123",
+    "category": "13_security_and_hud",
+    "expected": {
+      "status_code": 401,
+      "status_field": null,
+      "detail_field": "Unauthorized: valid Bearer token required"
+    }
+  },
+  {
+    "id": "SEC-15",
+    "type": "endpoint",
+    "path": "/stats",
+    "headers": {
+      "Authorization": "Bearer test_hud_token_123"
+    },
+    "lan_mode": true,
+    "api_key": "test_hud_token_123",
+    "category": "13_security_and_hud",
+    "expected": {
+      "status_code": 200,
+      "status_field": null,
+      "detail_field": null
+    }
+  },
+  {
+    "id": "SEC-16",
+    "type": "endpoint",
+    "path": "/events?limit=10",
+    "lan_mode": true,
+    "api_key": "test_hud_token_123",
+    "category": "13_security_and_hud",
+    "expected": {
+      "status_code": 401,
+      "status_field": null,
+      "detail_field": "Unauthorized: valid Bearer token required"
+    }
+  },
+  {
+    "id": "SEC-17",
+    "type": "endpoint",
+    "path": "/events?limit=10",
+    "headers": {
+      "Authorization": "Bearer test_hud_token_123"
+    },
+    "lan_mode": true,
+    "api_key": "test_hud_token_123",
+    "category": "13_security_and_hud",
+    "expected": {
+      "status_code": 200,
+      "status_field": null,
+      "detail_field": null
+    }
+  },
+  {
+    "id": "SEC-18",
+    "type": "endpoint",
+    "path": "/status",
+    "category": "13_security_and_hud",
+    "expected": {
+      "status_code": 200,
+      "status_field": null,
+      "detail_field": null
+    }
+  },
+  {
+    "id": "SEC-19",
+    "type": "endpoint",
+    "path": "/health",
+    "category": "13_security_and_hud",
+    "expected": {
+      "status_code": 200,
+      "status_field": null,
+      "detail_field": null
+    }
+  },
+  {
+    "id": "SEC-20",
+    "type": "endpoint",
+    "method": "POST",
+    "path": "/api/chat",
+    "body": {
+      "message": "hello"
+    },
+    "lan_mode": true,
+    "api_key": "test_key_abc",
+    "category": "13_security_and_hud",
+    "expected": {
+      "status_code": 401,
+      "status_field": null,
+      "detail_field": "Unauthorized: valid Bearer token required"
+    }
+  }
+]

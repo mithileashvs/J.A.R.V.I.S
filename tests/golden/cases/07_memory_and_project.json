@@ -1,0 +1,313 @@
+[
+  {
+    "id": "MEM-01",
+    "type": "turn",
+    "prompt": "what did we decide about the voice?",
+    "source": "text",
+    "session_state": {
+      "active_project": "C:/Users/USER/Desktop/J.A.R.V.I.S"
+    },
+    "category": "07_memory_and_project",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for what did we decide about the v]",
+      "memory_injected": false,
+      "llm_call_count": 1
+    }
+  },
+  {
+    "id": "MEM-02",
+    "type": "turn",
+    "prompt": "remember that we use LocalVoiceService instead of LiveKit",
+    "source": "text",
+    "category": "07_memory_and_project",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "standard",
+      "tool_called": null,
+      "reply_normalized": "Remembered: we use LocalVoiceService instead of LiveKit",
+      "memory_injected": false,
+      "llm_call_count": 0
+    }
+  },
+  {
+    "id": "MEM-03",
+    "type": "turn",
+    "prompt": "what do you remember about my setup?",
+    "source": "text",
+    "category": "07_memory_and_project",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "STANDARD",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for what do you remember about my ]",
+      "memory_injected": false,
+      "llm_call_count": 1
+    }
+  },
+  {
+    "id": "MEM-04",
+    "type": "turn",
+    "prompt": "forget my database password",
+    "source": "text",
+    "category": "07_memory_and_project",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "standard",
+      "tool_called": null,
+      "reply_normalized": "I don't have any memories saved about 'my database password'.",
+      "memory_injected": false,
+      "llm_call_count": 0
+    }
+  },
+  {
+    "id": "MEM-05",
+    "type": "turn",
+    "prompt": "what is my active project?",
+    "source": "text",
+    "session_state": {
+      "active_project": "C:/Users/USER/Desktop/J.A.R.V.I.S"
+    },
+    "category": "07_memory_and_project",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "STANDARD",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for what is my active project?]",
+      "memory_injected": false,
+      "llm_call_count": 1
+    }
+  },
+  {
+    "id": "MEM-06",
+    "type": "turn",
+    "prompt": "set active project to C:/Users/USER/Desktop/J.A.R.V.I.S",
+    "source": "text",
+    "category": "07_memory_and_project",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "STANDARD",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for set active project to C:/Users]",
+      "memory_injected": false,
+      "llm_call_count": 2
+    }
+  },
+  {
+    "id": "MEM-07",
+    "type": "turn",
+    "prompt": "what are our architectural decisions for this repo?",
+    "source": "text",
+    "category": "07_memory_and_project",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for what are our architectural dec]",
+      "memory_injected": false,
+      "llm_call_count": 1
+    }
+  },
+  {
+    "id": "MEM-08",
+    "type": "turn",
+    "prompt": "remember that I prefer dark mode",
+    "source": "text",
+    "category": "07_memory_and_project",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "standard",
+      "tool_called": null,
+      "reply_normalized": "Noted \u2014 I prefer dark mode",
+      "memory_injected": false,
+      "llm_call_count": 0
+    }
+  },
+  {
+    "id": "MEM-09",
+    "type": "turn",
+    "prompt": "recall my preferences",
+    "source": "text",
+    "category": "07_memory_and_project",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "STANDARD",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for recall my preferences]",
+      "memory_injected": false,
+      "llm_call_count": 2
+    }
+  },
+  {
+    "id": "MEM-10",
+    "type": "turn",
+    "prompt": "what tasks are pending on this project?",
+    "source": "text",
+    "category": "07_memory_and_project",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for what tasks are pending on this]",
+      "memory_injected": false,
+      "llm_call_count": 1
+    }
+  },
+  {
+    "id": "MEM-11",
+    "type": "turn",
+    "prompt": "save fact: flutter companion uses HMAC challenge authentication",
+    "source": "text",
+    "category": "07_memory_and_project",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "STANDARD",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for save fact: flutter companion u]",
+      "memory_injected": false,
+      "llm_call_count": 2
+    }
+  },
+  {
+    "id": "MEM-12",
+    "type": "turn",
+    "prompt": "search project memory for voice architecture",
+    "source": "text",
+    "category": "07_memory_and_project",
+    "expected": {
+      "intent": "WEB_SEARCH",
+      "execution_path": "STANDARD",
+      "tool_called": {
+        "name": "search_web",
+        "args": {
+          "query": "project memory for voice architecture"
+        }
+      },
+      "reply_normalized": "[{'title': 'Test Result', 'url': 'https://example.com', 'snippet': 'Relevant information.'}]",
+      "memory_injected": false,
+      "llm_call_count": 0
+    }
+  },
+  {
+    "id": "MEM-13",
+    "type": "turn",
+    "prompt": "what did we discuss yesterday?",
+    "source": "text",
+    "category": "07_memory_and_project",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for what did we discuss yesterday?]",
+      "memory_injected": false,
+      "llm_call_count": 1
+    }
+  },
+  {
+    "id": "MEM-14",
+    "type": "turn",
+    "prompt": "forget my last instruction",
+    "source": "text",
+    "category": "07_memory_and_project",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "standard",
+      "tool_called": null,
+      "reply_normalized": "I don't have any memories saved about 'my last instruction'.",
+      "memory_injected": false,
+      "llm_call_count": 0
+    }
+  },
+  {
+    "id": "MEM-15",
+    "type": "turn",
+    "prompt": "remember that Python 3.14 is our target runtime",
+    "source": "text",
+    "category": "07_memory_and_project",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "standard",
+      "tool_called": null,
+      "reply_normalized": "Got it: Python 3.14 is our target runtime",
+      "memory_injected": false,
+      "llm_call_count": 0
+    }
+  },
+  {
+    "id": "MEM-16",
+    "type": "turn",
+    "prompt": "what do you know about our test suite?",
+    "source": "text",
+    "category": "07_memory_and_project",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for what do you know about our tes]",
+      "memory_injected": false,
+      "llm_call_count": 1
+    }
+  },
+  {
+    "id": "MEM-17",
+    "type": "turn",
+    "prompt": "clear active project",
+    "source": "text",
+    "category": "07_memory_and_project",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "STANDARD",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for clear active project]",
+      "memory_injected": false,
+      "llm_call_count": 2
+    }
+  },
+  {
+    "id": "MEM-18",
+    "type": "turn",
+    "prompt": "list all remembered facts for this project",
+    "source": "text",
+    "category": "07_memory_and_project",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "STANDARD",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for list all remembered facts for ]",
+      "memory_injected": false,
+      "llm_call_count": 2
+    }
+  },
+  {
+    "id": "MEM-19",
+    "type": "turn",
+    "prompt": "what is our stance on Ollama model dependencies?",
+    "source": "text",
+    "category": "07_memory_and_project",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for what is our stance on Ollama m]",
+      "memory_injected": false,
+      "llm_call_count": 1
+    }
+  },
+  {
+    "id": "MEM-20",
+    "type": "turn",
+    "prompt": "remember that all golden tests must run under 2 minutes",
+    "source": "text",
+    "category": "07_memory_and_project",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "standard",
+      "tool_called": null,
+      "reply_normalized": "Filed away: all golden tests must run under 2 minutes",
+      "memory_injected": false,
+      "llm_call_count": 0
+    }
+  }
+]

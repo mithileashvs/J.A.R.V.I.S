@@ -1,0 +1,286 @@
+[
+  {
+    "id": "VIS-01",
+    "type": "turn",
+    "prompt": "what is on my screen?",
+    "source": "text",
+    "category": "12_vision_routing",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for what is on my screen?]",
+      "memory_injected": false,
+      "llm_call_count": 2
+    }
+  },
+  {
+    "id": "VIS-02",
+    "type": "turn",
+    "prompt": "take a screenshot",
+    "source": "text",
+    "category": "12_vision_routing",
+    "expected": {
+      "intent": "SCREEN_ANALYSIS",
+      "execution_path": "STANDARD",
+      "tool_called": {
+        "name": "capture_active_window",
+        "args": {}
+      },
+      "reply_normalized": "Screenshot saved: data/test_screenshot.png",
+      "memory_injected": false,
+      "llm_call_count": 0
+    }
+  },
+  {
+    "id": "VIS-03",
+    "type": "turn",
+    "prompt": "what do you see in this screenshot?",
+    "source": "text",
+    "session_state": {
+      "attachments": [
+        {
+          "kind": "image",
+          "filename": "app_screenshot.png"
+        }
+      ]
+    },
+    "category": "12_vision_routing",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "standard",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_VISION_ANSWER for what do you see in this screen]",
+      "memory_injected": false,
+      "llm_call_count": 1
+    }
+  },
+  {
+    "id": "VIS-04",
+    "type": "turn",
+    "prompt": "describe the error shown in this image",
+    "source": "text",
+    "session_state": {
+      "attachments": [
+        {
+          "kind": "image",
+          "filename": "app_screenshot.png"
+        }
+      ]
+    },
+    "category": "12_vision_routing",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "standard",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_VISION_ANSWER for describe the error shown in th]",
+      "memory_injected": false,
+      "llm_call_count": 1
+    }
+  },
+  {
+    "id": "VIS-05",
+    "type": "turn",
+    "prompt": "read the text inside this picture",
+    "source": "text",
+    "session_state": {
+      "attachments": [
+        {
+          "kind": "image",
+          "filename": "app_screenshot.png"
+        }
+      ]
+    },
+    "category": "12_vision_routing",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "standard",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_VISION_ANSWER for read the text inside this pict]",
+      "memory_injected": false,
+      "llm_call_count": 1
+    }
+  },
+  {
+    "id": "VIS-06",
+    "type": "turn",
+    "prompt": "what programming language is shown in this image?",
+    "source": "text",
+    "session_state": {
+      "attachments": [
+        {
+          "kind": "image",
+          "filename": "app_screenshot.png"
+        }
+      ]
+    },
+    "category": "12_vision_routing",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "standard",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_VISION_ANSWER for what programming language is s]",
+      "memory_injected": false,
+      "llm_call_count": 1
+    }
+  },
+  {
+    "id": "VIS-07",
+    "type": "turn",
+    "prompt": "explain the diagram in this picture",
+    "source": "text",
+    "session_state": {
+      "attachments": [
+        {
+          "kind": "image",
+          "filename": "app_screenshot.png"
+        }
+      ]
+    },
+    "category": "12_vision_routing",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "standard",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_VISION_ANSWER for explain the diagram in this pi]",
+      "memory_injected": false,
+      "llm_call_count": 1
+    }
+  },
+  {
+    "id": "VIS-08",
+    "type": "turn",
+    "prompt": "follow up: what was the filename in that screenshot?",
+    "source": "text",
+    "session_state": {
+      "attachments": [
+        {
+          "kind": "image",
+          "filename": "app_screenshot.png"
+        }
+      ]
+    },
+    "category": "12_vision_routing",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "standard",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_VISION_ANSWER for follow up: what was the filena]",
+      "memory_injected": false,
+      "llm_call_count": 1
+    }
+  },
+  {
+    "id": "VIS-09",
+    "type": "turn",
+    "prompt": "follow up: is there any syntax error in that code snippet?",
+    "source": "text",
+    "session_state": {
+      "attachments": [
+        {
+          "kind": "image",
+          "filename": "app_screenshot.png"
+        }
+      ]
+    },
+    "category": "12_vision_routing",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "standard",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_VISION_ANSWER for follow up: is there any syntax]",
+      "memory_injected": false,
+      "llm_call_count": 1
+    }
+  },
+  {
+    "id": "VIS-10",
+    "type": "turn",
+    "prompt": "capture my active screen right now",
+    "source": "text",
+    "category": "12_vision_routing",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "STANDARD",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for capture my active screen right]",
+      "memory_injected": false,
+      "llm_call_count": 2
+    }
+  },
+  {
+    "id": "VIS-11",
+    "type": "turn",
+    "prompt": "grab a screenshot of my workspace",
+    "source": "text",
+    "category": "12_vision_routing",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "STANDARD",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for grab a screenshot of my worksp]",
+      "memory_injected": false,
+      "llm_call_count": 2
+    }
+  },
+  {
+    "id": "VIS-12",
+    "type": "turn",
+    "prompt": "look at what is currently on my display",
+    "source": "text",
+    "category": "12_vision_routing",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "STANDARD",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for look at what is currently on m]",
+      "memory_injected": false,
+      "llm_call_count": 2
+    }
+  },
+  {
+    "id": "VIS-13",
+    "type": "turn",
+    "prompt": "inspect the foreground window",
+    "source": "text",
+    "category": "12_vision_routing",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "STANDARD",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for inspect the foreground window]",
+      "memory_injected": false,
+      "llm_call_count": 2
+    }
+  },
+  {
+    "id": "VIS-14",
+    "type": "turn",
+    "prompt": "can you see the compiler warning on my screen?",
+    "source": "text",
+    "category": "12_vision_routing",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "STANDARD",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for can you see the compiler warni]",
+      "memory_injected": false,
+      "llm_call_count": 2
+    }
+  },
+  {
+    "id": "VIS-15",
+    "type": "turn",
+    "prompt": "save a screenshot to my desktop",
+    "source": "text",
+    "category": "12_vision_routing",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "STANDARD",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for save a screenshot to my deskto]",
+      "memory_injected": false,
+      "llm_call_count": 2
+    }
+  }
+]

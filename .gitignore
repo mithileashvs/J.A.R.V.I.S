@@ -1,0 +1,133 @@
+# ============================================================
+# J.A.R.V.I.S. .gitignore (Strict Minimal Security & Privacy Policy)
+# ============================================================
+
+# --- Secrets & Environment Credentials (CRITICAL) -----------
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.cert
+*.crt
+*.pfx
+*.p12
+
+# --- Python & Virtual Environments -------------------------
+venv/
+env/
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+*.cover
+
+# --- AI & Voice Model Weights (Large Binaries) --------------
+*.onnx
+*.onnx.json
+*.gguf
+*.safetensors
+*.bin
+models/*.onnx
+models/*.onnx.json
+models/*.gguf
+models/*.safetensors
+models/*.bin
+
+# --- Databases & Personal Runtime Storage -------------------
+.jarvis/
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite-journal
+*.sqlite3
+jarvis_memory.db
+jarvis.db
+
+# --- Development Logs & Process Dumps -----------------------
+*.log
+logs/
+KMS/logs/
+
+# --- Local Test Evidence, Registers, Reports & Scratch -----
+reports/
+scratch/
+audit_scripts/
+archive/
+data/
+stabilise_1raw
+stabilise_1VERIFY.md
+test_sample.wav
+docs/phase1/
+docs/phase2/
+docs/phase3/
+docs/phase4/
+docs/audit_remediation/
+docs/archive/
+
+# Benchmark and development probe scripts
+scripts/baseline_benchmark.py
+scripts/capture_persona_baseline.py
+scripts/daily_health_report.py
+scripts/find_tests_asserting_strings.py
+scripts/measure_*.py
+scripts/persona_*.py
+scripts/phase2_benchmark.py
+scripts/phase3_voice_benchmark.py
+scripts/run_phase4_benchmarks.py
+scripts/verify_and_benchmark_optimized.py
+scripts/voice_acceptance.py
+scripts/voice_report.py
+
+# --- Frontend Build Artifacts -------------------------------
+node_modules/
+dist/
+build/
+
+# --- Android / Flutter Companion Generated Files ------------
+android_companion/.dart_tool/
+android_companion/.flutter-plugins-dependencies
+android_companion/build/
+android_companion/.idea/
+android_companion/*.iml
+android_companion/.pub-cache/
+android_companion/.pub/
+android_companion/android/.gradle/
+android_companion/android/app/build/
+android_companion/android/captures/
+*.apk
+*.aab
+*.keystore
+*.jks
+
+# --- Local Voice Server Binaries ----------------------------
+livekit-server
+livekit-server.exe
+livekit/
+
+# --- IDE / Editor / OS Generated Files ----------------------
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# --- Explicit Protection for Essential Application Packages ---
+# Never ignore these legitimate application packages
+!app/memory/
+!app/conversation/
+!app/models/
+!app/security/
+!tests/fixtures/test_sample.wav

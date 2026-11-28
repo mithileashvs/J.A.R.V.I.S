@@ -1,0 +1,407 @@
+[
+  {
+    "id": "CODE-01",
+    "type": "turn",
+    "prompt": "explain this python function: def fib(n): return n if n < 2 else fib(n-1) + fib(n-2)",
+    "source": "text",
+    "category": "10_code_tasks",
+    "expected": {
+      "intent": "CODE_EXPLANATION",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_CHAT_RESPONSE for explain this python function: ]",
+      "memory_injected": false,
+      "llm_call_count": 1,
+      "prompt_sent_to_llm": "[{'role': 'user', 'content': \"Provide a direct, concise explanation of what this code snippet does in 1-2 brief sentences (under 60 words). State what the function or expression computes. Do not write an extensive architectural breakdown or line-by-line review./n/nHere is the snippet 'inline_snippet' (lines 1-1):/n/n```/ndef fib(n): return n if n < 2 else fib(n-1) + fib(n-2)/n```\"}]"
+    }
+  },
+  {
+    "id": "CODE-02",
+    "type": "turn",
+    "prompt": "analyze the time complexity of this snippet: for i in range(n): for j in range(i, n): print(i, j)",
+    "source": "text",
+    "category": "10_code_tasks",
+    "expected": {
+      "intent": "CODE_ANALYSIS",
+      "execution_path": "STANDARD",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for analyze the time complexity of]\n\nConfirmed Static Issues:\n- Line 1: <inline>:1:20: invalid syntax | for i in range(n): for j in range(i, n): print(i, j) | ^",
+      "memory_injected": false,
+      "llm_call_count": 1,
+      "prompt_sent_to_llm": "The user requested: 'analyze the time complexity of this snippet: for i in range(n): for j in range(i, n): print(i, j)'\n\nCode to review:\n```\nfor i in range(n): for j in range(i, n): print(i, j)\n```\n\nProvide a clear, expert code review analyzing correctness, readability, potential bugs or edge cases, security implications, and performance considerations based on the user's request. CRITICAL SAFETY RULE: Under no circumstances execute, run, or attempt to run this code."
+    }
+  },
+  {
+    "id": "CODE-03",
+    "type": "turn",
+    "prompt": "review this code for SQL injection vulnerabilities: `query = f\"SELECT * FROM users WHERE id={user_input}\"`",
+    "source": "text",
+    "category": "10_code_tasks",
+    "expected": {
+      "intent": "CODE_ANALYSIS",
+      "execution_path": "STANDARD",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for review this code for SQL injec]\n\nConfirmed Static Issues:\n- Line 1: undefined name 'user_input'",
+      "memory_injected": false,
+      "llm_call_count": 1,
+      "prompt_sent_to_llm": "The user requested: 'review this code for SQL injection vulnerabilities: `query = f\"SELECT * FROM users WHERE id={user_input}\"`'\n\nCode to review:\n```\nquery = f\"SELECT * FROM users WHERE id={user_input}\"\n```\n\nProvide a clear, expert code review analyzing correctness, readability, potential bugs or edge cases, security implications, and performance considerations based on the user's request. CRITICAL SAFETY RULE: Under no circumstances execute, run, or attempt to run this code."
+    }
+  },
+  {
+    "id": "CODE-04",
+    "type": "turn",
+    "prompt": "write a python function to check if a binary tree is balanced",
+    "source": "text",
+    "category": "10_code_tasks",
+    "expected": {
+      "intent": "CODE_GENERATION",
+      "execution_path": "STANDARD",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_CHAT_RESPONSE for write a python function to che]",
+      "memory_injected": false,
+      "llm_call_count": 1,
+      "prompt_sent_to_llm": "[{'role': 'system', 'content': \"Write clean, correct, working code for the user's request. Put the code in a fenced Markdown code block with the correct language tag. Follow the code with a short (1-3 sentence) plain-English explanation of how it works \u2014 do not pad this with filler.\"}, {'role': 'user', 'content': 'write a python function to check if a binary tree is balanced'}]"
+    }
+  },
+  {
+    "id": "CODE-05",
+    "type": "turn",
+    "prompt": "how can I optimize this slow pandas dataframe filter?",
+    "source": "text",
+    "category": "10_code_tasks",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for how can I optimize this slow p]",
+      "memory_injected": false,
+      "llm_call_count": 1,
+      "prompt_sent_to_llm": "how can I optimize this slow pandas dataframe filter?"
+    }
+  },
+  {
+    "id": "CODE-06",
+    "type": "turn",
+    "prompt": "convert this recursive factorial function into an iterative one",
+    "source": "text",
+    "category": "10_code_tasks",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "STANDARD",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for convert this recursive factori]",
+      "memory_injected": false,
+      "llm_call_count": 2,
+      "prompt_sent_to_llm": "[{'role': 'system', 'content': 'Classify user message into exactly ONE intent: GENERAL_CHAT, CODE_ANALYSIS, CODE_EXPLANATION, DEBUG, PROJECT_ANALYSIS, PROJECT_MEMORY, TERMINAL, GIT, FILE_OPERATION, SCREEN_ANALYSIS, SYSTEM_MONITOR, STUDY, DSA, INTERVIEW, RESEARCH, PLANNING, HACKATHON, DEVELOPER_MODE, SYSTEM_SECURITY, SYSTEM_STORAGE, APP_LAUNCH, CODE_GENERATION, REMINDER, APP_CLOSE, WEB_SEARCH./nRespond JSON: {\"intent\": \"...\", \"confidence\": 0.9}'}, {'role': 'user', 'content': 'convert this recursive factorial function into an iterative one'}]"
+    }
+  },
+  {
+    "id": "CODE-07",
+    "type": "turn",
+    "prompt": "explain why asyncio.gather can raise ExceptionGroup in Python 3.11+",
+    "source": "text",
+    "category": "10_code_tasks",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for explain why asyncio.gather can]",
+      "memory_injected": false,
+      "llm_call_count": 1,
+      "prompt_sent_to_llm": "explain why asyncio.gather can raise ExceptionGroup in Python 3.11+"
+    }
+  },
+  {
+    "id": "CODE-08",
+    "type": "turn",
+    "prompt": "write a typescript interface for a paginated API response",
+    "source": "text",
+    "category": "10_code_tasks",
+    "expected": {
+      "intent": "CODE_GENERATION",
+      "execution_path": "STANDARD",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_CHAT_RESPONSE for write a typescript interface f]",
+      "memory_injected": false,
+      "llm_call_count": 1,
+      "prompt_sent_to_llm": "[{'role': 'system', 'content': \"Write clean, correct, working code for the user's request. Put the code in a fenced Markdown code block with the correct language tag. Follow the code with a short (1-3 sentence) plain-English explanation of how it works \u2014 do not pad this with filler.\"}, {'role': 'user', 'content': 'write a typescript interface for a paginated API response'}]"
+    }
+  },
+  {
+    "id": "CODE-09",
+    "type": "turn",
+    "prompt": "find potential memory leaks in this event listener code",
+    "source": "text",
+    "category": "10_code_tasks",
+    "expected": {
+      "intent": "WEB_SEARCH",
+      "execution_path": "STANDARD",
+      "tool_called": {
+        "name": "search_web",
+        "args": {
+          "query": "potential memory leaks in this event listener code"
+        }
+      },
+      "reply_normalized": "[{'title': 'Test Result', 'url': 'https://example.com', 'snippet': 'Relevant information.'}]",
+      "memory_injected": false,
+      "llm_call_count": 0,
+      "prompt_sent_to_llm": null
+    }
+  },
+  {
+    "id": "CODE-10",
+    "type": "turn",
+    "prompt": "write a unit test with pytest for an async generator",
+    "source": "text",
+    "category": "10_code_tasks",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "STANDARD",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for write a unit test with pytest ]",
+      "memory_injected": false,
+      "llm_call_count": 2,
+      "prompt_sent_to_llm": "[{'role': 'system', 'content': 'Classify user message into exactly ONE intent: GENERAL_CHAT, CODE_ANALYSIS, CODE_EXPLANATION, DEBUG, PROJECT_ANALYSIS, PROJECT_MEMORY, TERMINAL, GIT, FILE_OPERATION, SCREEN_ANALYSIS, SYSTEM_MONITOR, STUDY, DSA, INTERVIEW, RESEARCH, PLANNING, HACKATHON, DEVELOPER_MODE, SYSTEM_SECURITY, SYSTEM_STORAGE, APP_LAUNCH, CODE_GENERATION, REMINDER, APP_CLOSE, WEB_SEARCH./nRespond JSON: {\"intent\": \"...\", \"confidence\": 0.9}'}, {'role': 'user', 'content': 'write a unit test with pytest for an async generator'}]"
+    }
+  },
+  {
+    "id": "CODE-11",
+    "type": "turn",
+    "prompt": "what is wrong with this code: def add_item(item, lst=[]): lst.append(item); return lst",
+    "source": "text",
+    "category": "10_code_tasks",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for what is wrong with this code: ]",
+      "memory_injected": false,
+      "llm_call_count": 1,
+      "prompt_sent_to_llm": "what is wrong with this code: def add_item(item, lst=[]): lst.append(item); return lst"
+    }
+  },
+  {
+    "id": "CODE-12",
+    "type": "turn",
+    "prompt": "explain the difference between `is` and `==` in Python",
+    "source": "text",
+    "category": "10_code_tasks",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for explain the difference between]",
+      "memory_injected": false,
+      "llm_call_count": 1,
+      "prompt_sent_to_llm": "explain the difference between `is` and `==` in Python"
+    }
+  },
+  {
+    "id": "CODE-13",
+    "type": "turn",
+    "prompt": "write a bash script to rotate log files older than 7 days",
+    "source": "text",
+    "category": "10_code_tasks",
+    "expected": {
+      "intent": "CODE_GENERATION",
+      "execution_path": "STANDARD",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_CHAT_RESPONSE for write a bash script to rotate ]",
+      "memory_injected": false,
+      "llm_call_count": 1,
+      "prompt_sent_to_llm": "[{'role': 'system', 'content': \"Write clean, correct, working code for the user's request. Put the code in a fenced Markdown code block with the correct language tag. Follow the code with a short (1-3 sentence) plain-English explanation of how it works \u2014 do not pad this with filler.\"}, {'role': 'user', 'content': 'write a bash script to rotate log files older than 7 days'}]"
+    }
+  },
+  {
+    "id": "CODE-14",
+    "type": "turn",
+    "prompt": "how to implement exponential backoff with jitter in Python",
+    "source": "text",
+    "category": "10_code_tasks",
+    "expected": {
+      "intent": "CODE_GENERATION",
+      "execution_path": "ADVANCED",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_CHAT_RESPONSE for how to implement exponential b]",
+      "memory_injected": false,
+      "llm_call_count": 1,
+      "prompt_sent_to_llm": "[{'role': 'system', 'content': \"Write clean, correct, working code for the user's request. Put the code in a fenced Markdown code block with the correct language tag. Follow the code with a short (1-3 sentence) plain-English explanation of how it works \u2014 do not pad this with filler.\"}, {'role': 'user', 'content': 'how to implement exponential backoff with jitter in Python'}]"
+    }
+  },
+  {
+    "id": "CODE-15",
+    "type": "turn",
+    "prompt": "review this dockerfile for security best practices",
+    "source": "text",
+    "category": "10_code_tasks",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "STANDARD",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for review this dockerfile for sec]",
+      "memory_injected": false,
+      "llm_call_count": 2,
+      "prompt_sent_to_llm": "[{'role': 'system', 'content': 'Classify user message into exactly ONE intent: GENERAL_CHAT, CODE_ANALYSIS, CODE_EXPLANATION, DEBUG, PROJECT_ANALYSIS, PROJECT_MEMORY, TERMINAL, GIT, FILE_OPERATION, SCREEN_ANALYSIS, SYSTEM_MONITOR, STUDY, DSA, INTERVIEW, RESEARCH, PLANNING, HACKATHON, DEVELOPER_MODE, SYSTEM_SECURITY, SYSTEM_STORAGE, APP_LAUNCH, CODE_GENERATION, REMINDER, APP_CLOSE, WEB_SEARCH./nRespond JSON: {\"intent\": \"...\", \"confidence\": 0.9}'}, {'role': 'user', 'content': 'review this dockerfile for security best practices'}]"
+    }
+  },
+  {
+    "id": "CODE-16",
+    "type": "turn",
+    "prompt": "refactor this 50-line nested if-else into a dispatch dictionary",
+    "source": "text",
+    "category": "10_code_tasks",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "STANDARD",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for refactor this 50-line nested i]",
+      "memory_injected": false,
+      "llm_call_count": 2,
+      "prompt_sent_to_llm": "[{'role': 'system', 'content': 'Classify user message into exactly ONE intent: GENERAL_CHAT, CODE_ANALYSIS, CODE_EXPLANATION, DEBUG, PROJECT_ANALYSIS, PROJECT_MEMORY, TERMINAL, GIT, FILE_OPERATION, SCREEN_ANALYSIS, SYSTEM_MONITOR, STUDY, DSA, INTERVIEW, RESEARCH, PLANNING, HACKATHON, DEVELOPER_MODE, SYSTEM_SECURITY, SYSTEM_STORAGE, APP_LAUNCH, CODE_GENERATION, REMINDER, APP_CLOSE, WEB_SEARCH./nRespond JSON: {\"intent\": \"...\", \"confidence\": 0.9}'}, {'role': 'user', 'content': 'refactor this 50-line nested if-else into a dispatch dictionary'}]"
+    }
+  },
+  {
+    "id": "CODE-17",
+    "type": "turn",
+    "prompt": "write a regex to match valid ISO-8601 timestamps",
+    "source": "text",
+    "category": "10_code_tasks",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "STANDARD",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for write a regex to match valid I]",
+      "memory_injected": false,
+      "llm_call_count": 2,
+      "prompt_sent_to_llm": "[{'role': 'system', 'content': 'Classify user message into exactly ONE intent: GENERAL_CHAT, CODE_ANALYSIS, CODE_EXPLANATION, DEBUG, PROJECT_ANALYSIS, PROJECT_MEMORY, TERMINAL, GIT, FILE_OPERATION, SCREEN_ANALYSIS, SYSTEM_MONITOR, STUDY, DSA, INTERVIEW, RESEARCH, PLANNING, HACKATHON, DEVELOPER_MODE, SYSTEM_SECURITY, SYSTEM_STORAGE, APP_LAUNCH, CODE_GENERATION, REMINDER, APP_CLOSE, WEB_SEARCH./nRespond JSON: {\"intent\": \"...\", \"confidence\": 0.9}'}, {'role': 'user', 'content': 'write a regex to match valid ISO-8601 timestamps'}]"
+    }
+  },
+  {
+    "id": "CODE-18",
+    "type": "turn",
+    "prompt": "explain how Python context managers work with __enter__ and __exit__",
+    "source": "text",
+    "category": "10_code_tasks",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for explain how Python context man]",
+      "memory_injected": false,
+      "llm_call_count": 1,
+      "prompt_sent_to_llm": "explain how Python context managers work with __enter__ and __exit__"
+    }
+  },
+  {
+    "id": "CODE-19",
+    "type": "turn",
+    "prompt": "write a decorator in Python that measures function execution time",
+    "source": "text",
+    "category": "10_code_tasks",
+    "expected": {
+      "intent": "CODE_GENERATION",
+      "execution_path": "STANDARD",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_CHAT_RESPONSE for write a decorator in Python th]",
+      "memory_injected": false,
+      "llm_call_count": 1,
+      "prompt_sent_to_llm": "[{'role': 'system', 'content': \"Write clean, correct, working code for the user's request. Put the code in a fenced Markdown code block with the correct language tag. Follow the code with a short (1-3 sentence) plain-English explanation of how it works \u2014 do not pad this with filler.\"}, {'role': 'user', 'content': 'write a decorator in Python that measures function execution time'}]"
+    }
+  },
+  {
+    "id": "CODE-20",
+    "type": "turn",
+    "prompt": "how to safely parse untrusted JSON in Python",
+    "source": "text",
+    "category": "10_code_tasks",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for how to safely parse untrusted ]",
+      "memory_injected": false,
+      "llm_call_count": 1,
+      "prompt_sent_to_llm": "how to safely parse untrusted JSON in Python"
+    }
+  },
+  {
+    "id": "CODE-21",
+    "type": "turn",
+    "prompt": "explain tail call optimization and why Python does not support it",
+    "source": "text",
+    "category": "10_code_tasks",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for explain tail call optimization]",
+      "memory_injected": false,
+      "llm_call_count": 1,
+      "prompt_sent_to_llm": "explain tail call optimization and why Python does not support it"
+    }
+  },
+  {
+    "id": "CODE-22",
+    "type": "turn",
+    "prompt": "write a debounce function in JavaScript",
+    "source": "text",
+    "category": "10_code_tasks",
+    "expected": {
+      "intent": "CODE_GENERATION",
+      "execution_path": "STANDARD",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_CHAT_RESPONSE for write a debounce function in J]",
+      "memory_injected": false,
+      "llm_call_count": 1,
+      "prompt_sent_to_llm": "[{'role': 'system', 'content': \"Write clean, correct, working code for the user's request. Put the code in a fenced Markdown code block with the correct language tag. Follow the code with a short (1-3 sentence) plain-English explanation of how it works \u2014 do not pad this with filler.\"}, {'role': 'user', 'content': 'write a debounce function in JavaScript'}]"
+    }
+  },
+  {
+    "id": "CODE-23",
+    "type": "turn",
+    "prompt": "how do Python descriptors work under the hood?",
+    "source": "text",
+    "category": "10_code_tasks",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for how do Python descriptors work]",
+      "memory_injected": false,
+      "llm_call_count": 1,
+      "prompt_sent_to_llm": "how do Python descriptors work under the hood?"
+    }
+  },
+  {
+    "id": "CODE-24",
+    "type": "turn",
+    "prompt": "debug this TypeError: unhashable type: 'list'",
+    "source": "text",
+    "category": "10_code_tasks",
+    "expected": {
+      "intent": "DEVELOPER_MODE",
+      "execution_path": "ADVANCED",
+      "tool_called": null,
+      "reply_normalized": "PROBLEM\nCould not identify a specific file to investigate.\n\nLIKELY CAUSE\nNot determined.\n\nEVIDENCE\nNo file path was found in the request, and no relevant file was in gathered context.\n\nFIX\nNo fix suggested yet.\n\nVERIFICATION\nName the file, or open it so it's the active window, and try again.",
+      "memory_injected": false,
+      "llm_call_count": 0,
+      "prompt_sent_to_llm": null
+    }
+  },
+  {
+    "id": "CODE-25",
+    "type": "turn",
+    "prompt": "write a FastAPI dependency for extracting Bearer tokens",
+    "source": "text",
+    "category": "10_code_tasks",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "STANDARD",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for write a FastAPI dependency for]",
+      "memory_injected": false,
+      "llm_call_count": 2,
+      "prompt_sent_to_llm": "[{'role': 'system', 'content': 'Classify user message into exactly ONE intent: GENERAL_CHAT, CODE_ANALYSIS, CODE_EXPLANATION, DEBUG, PROJECT_ANALYSIS, PROJECT_MEMORY, TERMINAL, GIT, FILE_OPERATION, SCREEN_ANALYSIS, SYSTEM_MONITOR, STUDY, DSA, INTERVIEW, RESEARCH, PLANNING, HACKATHON, DEVELOPER_MODE, SYSTEM_SECURITY, SYSTEM_STORAGE, APP_LAUNCH, CODE_GENERATION, REMINDER, APP_CLOSE, WEB_SEARCH./nRespond JSON: {\"intent\": \"...\", \"confidence\": 0.9}'}, {'role': 'user', 'content': 'write a FastAPI dependency for extracting Bearer tokens'}]"
+    }
+  }
+]

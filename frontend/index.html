@@ -1,0 +1,605 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+    <title>J.A.R.V.I.S</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;500;600&family=Rajdhani:wght@400;500;600;700&family=Share+Tech+Mono&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="style.css?v=hud_v1" />
+    <link rel="stylesheet" href="animations.css?v=hud_v1" />
+    <link rel="stylesheet" href="cinematic.css?v=hud_v1" />
+    <link rel="stylesheet" href="ref.css?v=hud_v1" />
+    <link rel="stylesheet" href="hud.css?v=hud_v1" />
+    <script src="vendor/marked.min.js"></script>
+    <script src="vendor/purify.min.js"></script>
+    <script src="vendor/highlight.min.js"></script>
+    <script src="vendor/three.min.js"></script>
+    <script src="vendor/lucide.min.js"></script>
+    <link rel="stylesheet" href="vendor/atom-one-dark.min.css">
+</head>
+<body class="scene-idle hud-active">
+
+<!-- Persistent Connection Banner (Failure Visibility) -->
+<div id="hud-connection-banner" class="hud-connection-banner hidden" role="alert">
+    <div class="hud-banner-content">
+        <span class="hud-banner-dot"></span>
+        <span id="hud-banner-text">Disconnected from backend. Reconnecting...</span>
+    </div>
+    <button type="button" id="hud-banner-retry-btn" class="hud-banner-btn" onclick="reconnectWebSocketNow()">Reconnect Now</button>
+</div>
+
+<div class="hud-deep-space" aria-hidden="true"></div>
+<canvas id="particle-canvas"></canvas>
+
+<!-- Top Alert & Light Trail FX -->
+<svg id="light-trail" class="light-trail" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" style="display:none;">
+    <path id="light-trail-path" class="light-trail-path" d="M50 50 L50 50" fill="none"/>
+    <circle id="light-trail-bead" class="light-trail-bead" r="0.55" cx="50" cy="50"/>
+</svg>
+<div id="fx-overlay" class="fx-overlay" aria-hidden="true" style="display:none;">
+    <div class="fx-burst" id="fx-burst"></div>
+    <div class="fx-success" id="fx-success"><span class="fx-check">✓</span></div>
+    <div class="fx-error" id="fx-error"><span class="fx-warn">⚠</span></div>
+</div>
+
+<div class="hud-container">
+
+    <!-- ── TOP BAR ─────────────────────────────────────────────── -->
+    <header class="hud-top-bar">
+        <div></div> <!-- Left balance spacer -->
+        <div class="hud-top-center">
+            <div class="hud-brand-title">J . A . R . V . I . S</div>
+            <div class="hud-brand-subtitle">Your AI Assistant</div>
+        </div>
+        <div class="hud-top-right">
+            <span id="hud-clock-text">Mon, 27 Oct | 8:57 AM</span>
+            <i data-lucide="sun" class="weather-icon"></i>
+        </div>
+    </header>
+
+    <!-- ── LEFT NAVIGATION & MONITORING ────────────────────────── -->
+    <aside class="hud-sidebar-wrapper" id="hud-left-wrapper">
+        <!-- Far-Left Icon-Only Rail -->
+        <nav class="hud-nav-rail" id="hud-left-rail">
+            <button type="button" class="hud-rail-btn" data-panel="new-chat" data-tooltip="New Chat" aria-label="New Chat">
+                <i data-lucide="square-pen"></i>
+            </button>
+            <button type="button" class="hud-rail-btn" data-panel="search" data-tooltip="Search Conversations" aria-label="Search">
+                <i data-lucide="search"></i>
+            </button>
+            <button type="button" class="hud-rail-btn active" data-panel="history" data-tooltip="Chat History" aria-label="Chat History">
+                <i data-lucide="message-square"></i>
+            </button>
+            <button type="button" class="hud-rail-btn" data-panel="vitals" data-tooltip="System Vitals" aria-label="System Vitals">
+                <i data-lucide="activity"></i>
+            </button>
+            <button type="button" class="hud-rail-btn" data-panel="files" data-tooltip="Files" aria-label="Files">
+                <i data-lucide="folder"></i>
+            </button>
+            <button type="button" class="hud-rail-btn" data-panel="settings" data-tooltip="Settings" aria-label="Settings">
+                <i data-lucide="settings"></i>
+            </button>
+        </nav>
+
+        <!-- Slide-Out Left Panel -->
+        <div class="hud-slide-panel" id="hud-left-slide-panel">
+            <!-- View 1: Chat History (Chat History ONLY) -->
+            <div id="hud-left-view-history" class="hud-left-view" style="display:flex;flex-direction:column;">
+                <div class="hud-panel-head">
+                    <span class="hud-panel-title">Chat History</span>
+                    <button type="button" class="hud-panel-icon-btn" id="hud-new-chat-plus" title="New Chat" aria-label="New Chat">
+                        <i data-lucide="plus"></i>
+                    </button>
+                </div>
+
+                <!-- Search Input -->
+                <div class="hud-search-bar">
+                    <i data-lucide="search" class="hud-search-icon"></i>
+                    <input type="text" id="hud-history-search" class="hud-search-input" placeholder="Search conversations..." autocomplete="off" />
+                </div>
+
+                <!-- Date Filter Tabs -->
+                <div class="hud-filter-tabs">
+                    <button type="button" class="hud-tab-btn active" data-tab="all">All</button>
+                    <button type="button" class="hud-tab-btn" data-tab="today">Today</button>
+                    <button type="button" class="hud-tab-btn" data-tab="week">This Week</button>
+                    <button type="button" class="hud-tab-btn" data-tab="older">Older</button>
+                </div>
+
+                <!-- Scrollable Chat List -->
+                <div class="hud-chat-list" id="hud-chat-history-list"></div>
+            </div>
+
+            <!-- View 2: System Vitals (System Vitals ONLY) -->
+            <div id="hud-left-view-vitals" class="hud-left-view" hidden style="display:none;flex-direction:column;padding:16px;">
+                <div class="hud-panel-head" style="padding:0 0 16px 0;">
+                    <span class="hud-panel-title">System Vitals</span>
+                    <div class="hud-badge-online">
+                        <span class="dot"></span> Live Telemetry
+                    </div>
+                </div>
+
+                <!-- Circular Gauges -->
+                <div class="hud-vitals-gauges">
+                    <div class="hud-gauge">
+                        <svg class="hud-gauge-svg" viewBox="0 0 58 58">
+                            <circle class="hud-gauge-track" cx="29" cy="29" r="24"/>
+                            <circle class="hud-gauge-bar" id="vitals-cpu-ring" cx="29" cy="29" r="24"/>
+                        </svg>
+                        <span class="hud-gauge-value" id="vitals-cpu-val">--%</span>
+                        <span class="hud-gauge-label">CPU</span>
+                    </div>
+                    <div class="hud-gauge">
+                        <svg class="hud-gauge-svg" viewBox="0 0 58 58">
+                            <circle class="hud-gauge-track" cx="29" cy="29" r="24"/>
+                            <circle class="hud-gauge-bar" id="vitals-ram-ring" cx="29" cy="29" r="24"/>
+                        </svg>
+                        <span class="hud-gauge-value" id="vitals-ram-val">--%</span>
+                        <span class="hud-gauge-label">RAM</span>
+                    </div>
+                    <div class="hud-gauge">
+                        <svg class="hud-gauge-svg" viewBox="0 0 58 58">
+                            <circle class="hud-gauge-track" cx="29" cy="29" r="24"/>
+                            <circle class="hud-gauge-bar" id="vitals-gpu-ring" cx="29" cy="29" r="24"/>
+                        </svg>
+                        <span class="hud-gauge-value" id="vitals-gpu-val">--%</span>
+                        <span class="hud-gauge-label">GPU</span>
+                    </div>
+                </div>
+
+                <!-- Storage Progress -->
+                <div class="hud-storage-row" style="margin-top:20px;">
+                    <div class="hud-storage-meta">
+                        <span>Storage</span>
+                        <span id="vitals-storage-text">-- GB / -- GB</span>
+                    </div>
+                    <div class="hud-progress-track">
+                        <div class="hud-progress-fill" id="vitals-storage-bar" style="width: 0%;"></div>
+                    </div>
+                </div>
+
+                <!-- Network -->
+                <div class="hud-net-row" style="margin-top:16px;">
+                    <span>Network</span>
+                    <div class="hud-net-speeds">
+                        <span>↑ <span id="vitals-net-up">0.0 Mbps</span></span>
+                        <span>↓ <span id="vitals-net-down">0.0 Mbps</span></span>
+                    </div>
+                </div>
+
+                <!-- Extended Hardware Details -->
+                <div class="hud-section" style="margin-top:22px;">
+                    <span class="hud-section-title">Hardware Telemetry</span>
+                    <div class="hud-card-list" style="margin-top:8px;">
+                        <div class="hud-task-item" style="cursor:default;">
+                            <i data-lucide="cpu" class="hud-task-icon"></i>
+                            <div class="hud-task-details">
+                                <div class="hud-task-title" id="vitals-gpu-name">NVIDIA GeForce RTX 4050</div>
+                                <div class="hud-task-sub" id="vitals-ram-detail">System Memory: Active</div>
+                            </div>
+                            <span class="tool-dot" style="background:var(--hud-green);"></span>
+                        </div>
+                        <div class="hud-task-item" style="cursor:default;">
+                            <i data-lucide="shield-check" class="hud-task-icon" style="color:var(--hud-green);"></i>
+                            <div class="hud-task-details">
+                                <div class="hud-task-title">Diagnostics Status</div>
+                                <div class="hud-task-sub">All systems nominal</div>
+                            </div>
+                            <span style="font-size:10px;color:var(--hud-green);">OPTIMAL</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- View 3: Search Workspace -->
+            <div id="hud-left-view-search" class="hud-left-view" hidden style="display:none;flex-direction:column;padding:16px;">
+                <div class="hud-panel-head" style="padding:0 0 12px 0;">
+                    <span class="hud-panel-title">Search Conversations</span>
+                </div>
+                <div class="hud-search-bar" style="padding:0;">
+                    <input type="text" id="hud-deep-search-input" class="hud-search-input" placeholder="Type keywords..." autocomplete="off" />
+                </div>
+                <div id="hud-search-results-list" class="hud-chat-list" style="margin-top:10px;padding:0;">
+                    <div style="font-size:11px;color:var(--hud-text-dim);padding:8px 0;">
+                        Type to search across conversation history.
+                    </div>
+                </div>
+            </div>
+
+            <!-- View 4: Files -->
+            <div id="hud-left-view-files" class="hud-left-view" hidden style="display:none;flex-direction:column;padding:16px;">
+                <div class="hud-panel-head" style="padding:0 0 12px 0;">
+                    <span class="hud-panel-title">File Manager</span>
+                </div>
+                <div style="font-size:11px;color:var(--hud-text-dim);margin-bottom:14px;">
+                    Upload documents, code, or images for J.A.R.V.I.S. to inspect and analyze.
+                </div>
+                <button type="button" class="hud-pill-btn" onclick="triggerFileSelect()" style="width:100%;justify-content:center;padding:11px;margin-bottom:14px;">
+                    <i data-lucide="upload"></i> Upload File
+                </button>
+                <div class="hud-section">
+                    <span class="hud-section-title">Supported Formats</span>
+                    <div style="font-size:11px;color:var(--hud-text-dim);line-height:1.6;margin-top:6px;">
+                        • Code: .py, .js, .ts, .json, .html, .css<br/>
+                        • Documents: .pdf, .docx, .txt, .md<br/>
+                        • Vision: .png, .jpg, .jpeg, .webp
+                    </div>
+                </div>
+            </div>
+
+            <!-- View 5: Settings -->
+            <div id="hud-left-view-settings" class="hud-left-view" hidden style="display:none;flex-direction:column;padding:16px;">
+                <div class="hud-panel-head" style="padding:0 0 12px 0;">
+                    <span class="hud-panel-title">Settings</span>
+                </div>
+                <div class="hud-section">
+                    <span class="hud-section-title">Backend Status</span>
+                    <div style="font-size:11px;color:var(--hud-text-dim);display:flex;justify-content:space-between;margin-top:8px;">
+                        <span>FastAPI Service</span>
+                        <span id="status-backend" style="color:var(--hud-green);">ONLINE</span>
+                    </div>
+                    <div style="font-size:11px;color:var(--hud-text-dim);display:flex;justify-content:space-between;margin-top:6px;">
+                        <span>Ollama LLM</span>
+                        <span id="status-ollama" style="color:var(--hud-green);">ONLINE</span>
+                    </div>
+                    <div style="font-size:11px;color:var(--hud-text-dim);display:flex;justify-content:space-between;margin-top:6px;">
+                        <span>Groq STT & Gemini TTS</span>
+                        <span id="status-livekit" style="color:var(--hud-green);">READY</span>
+                    </div>
+                </div>
+                <div class="hud-section" style="margin-top:20px;">
+                    <span class="hud-section-title">Agent Control</span>
+                    <div style="display:flex;gap:8px;margin-top:10px;">
+                        <button type="button" class="hud-pill-btn" onclick="restartAgent()" style="flex:1;justify-content:center;">↺ Restart</button>
+                        <button type="button" class="hud-pill-btn" onclick="clearConversation()" style="flex:1;justify-content:center;">× Clear</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </aside>
+
+    <!-- ── CENTRE J.A.R.V.I.S. CORE ─────────────────────────────── -->
+    <main class="hud-center-core">
+        <div class="hud-center-core-top">
+            <!-- Central Speaking Orb Stage -->
+            <div class="hud-orb-stage" id="orb-stage-wrapper"></div>
+
+            <!-- Current Voice Status Readout -->
+            <div class="hud-voice-status">
+                <i data-lucide="waveform" id="hud-core-status-icon"></i>
+                <span id="hud-core-status-text">Listening...</span>
+                <span id="hud-cloud-turn-badge" class="hud-cloud-badge" style="display:none; font-size:10px; padding:2px 6px; background:rgba(0,180,255,0.2); color:#00d4ff; border-radius:4px; margin-left:6px; font-weight:600; border:1px solid rgba(0,180,255,0.4);">☁ Cloud</span>
+                <div class="hud-mic-meter-bar" id="hud-mic-meter-bar" title="Microphone Level" style="display: inline-block; width: 64px; height: 6px; background: rgba(0, 212, 255, 0.18); border-radius: 3px; margin-left: 8px; vertical-align: middle; overflow: hidden;">
+                    <div id="hud-mic-meter-fill" style="width: 0%; height: 100%; background: #00d4ff; border-radius: 3px; transition: width 0.05s ease-out;"></div>
+                </div>
+            </div>
+
+            <!-- Shortcuts: Chat, Vision, Mic, Files, Code -->
+            <div class="hud-shortcuts-row">
+                <button type="button" class="hud-shortcut-btn" id="hud-shortcut-chat" title="Open Chat" aria-label="Open Chat">
+                    <div class="hud-shortcut-icon-circle">
+                        <i data-lucide="message-square"></i>
+                    </div>
+                    <span class="hud-shortcut-label">Chat</span>
+                </button>
+
+                <button type="button" class="hud-shortcut-btn" id="hud-shortcut-vision" title="Vision Analyzer" aria-label="Vision Analyzer">
+                    <div class="hud-shortcut-icon-circle">
+                        <i data-lucide="eye"></i>
+                    </div>
+                    <span class="hud-shortcut-label">Vision</span>
+                </button>
+
+                <!-- Large Center Glowing Microphone -->
+                <button type="button" class="hud-mic-main-btn" id="hud-mic-main-btn" title="Toggle Voice" aria-label="Toggle Voice">
+                    <i data-lucide="mic"></i>
+                </button>
+
+                <button type="button" class="hud-shortcut-btn" id="hud-shortcut-files" title="Files" aria-label="Files">
+                    <div class="hud-shortcut-icon-circle">
+                        <i data-lucide="folder"></i>
+                    </div>
+                    <span class="hud-shortcut-label">Files</span>
+                </button>
+
+                <button type="button" class="hud-shortcut-btn" id="hud-shortcut-code" title="Developer Code Assistant" aria-label="Developer Code Assistant">
+                    <div class="hud-shortcut-icon-circle">
+                        <i data-lucide="code-2"></i>
+                    </div>
+                    <span class="hud-shortcut-label">Code</span>
+                </button>
+            </div>
+        </div>
+
+        <!-- Bottom Capsule Message Input Field -->
+        <div class="hud-input-capsule">
+            <input type="file" id="file-input" class="file-input-hidden"
+                accept=".py,.js,.ts,.tsx,.jsx,.json,.txt,.md,.c,.cpp,.h,.hpp,.java,.html,.css,.yml,.yaml,.log,.jpg,.jpeg,.png,.webp,.pdf,.docx"
+                onchange="handleFileSelect(event)" style="display:none;" />
+
+            <button type="button" class="hud-clip-btn" onclick="triggerFileSelect()" title="Attach file" aria-label="Attach file">
+                <i data-lucide="paperclip"></i>
+            </button>
+
+            <div class="file-chip" id="file-chip" style="display:none;">
+                <img class="file-chip-thumb" id="file-chip-thumb" alt="" style="display:none;" />
+                <span class="file-chip-icon" id="file-chip-icon">📎</span>
+                <span class="file-chip-name" id="file-chip-name"></span>
+                <span class="file-chip-status" id="file-chip-status"></span>
+                <button class="file-chip-remove" id="file-chip-remove" type="button" onclick="clearSelectedFile()" title="Remove file" aria-label="Remove file">×</button>
+            </div>
+
+            <input type="text" id="chat-input" class="hud-main-text-input" placeholder="Ask me anything..." onkeydown="handleKey(event)" autocomplete="off" />
+
+            <i data-lucide="waveform" class="hud-waveform-icon"></i>
+
+            <button type="button" class="hud-send-btn" id="send-btn" onclick="sendMessage()" title="Send command" aria-label="Send">
+                <i data-lucide="send"></i>
+            </button>
+            <button type="button" class="hud-stop-btn hidden" id="chat-stop-btn" onclick="cancelChatStream()" title="Stop generation" aria-label="Stop">
+                <i data-lucide="square"></i>
+            </button>
+        </div>
+
+        <!-- HUD Footer with Build Label -->
+        <footer class="hud-footer" id="hud-footer">
+            <span id="hud-build-label" class="hud-build-label">Connecting...</span>
+        </footer>
+    </main>
+
+    <!-- ── RIGHT CONTROL CENTRE ─────────────────────────────────── -->
+    <aside class="hud-sidebar-wrapper hud-sidebar-wrapper-right" id="hud-right-wrapper">
+        <!-- Slide-Out Right Panel -->
+        <div class="hud-slide-panel" id="hud-right-slide-panel">
+            <!-- 1. View: Quick Actions -->
+            <div id="hud-right-view-quick" class="hud-right-view" style="display:flex;flex-direction:column;padding:16px;">
+                <section class="hud-section" id="hud-sec-quick">
+                    <div class="hud-section-header">
+                        <div class="hud-section-title-wrap">
+                            <span class="hud-section-title">Quick Actions</span>
+                            <span class="hud-section-subtitle">Get instant help with everyday tasks.</span>
+                        </div>
+                        <i data-lucide="pin" style="width:14px;height:14px;color:var(--hud-gold);"></i>
+                    </div>
+                    <div class="hud-grid-2col" style="margin-top:10px;">
+                        <button type="button" class="hud-pill-btn" data-quick-action="explain">
+                            <i data-lucide="lightbulb"></i> Explain
+                        </button>
+                        <button type="button" class="hud-pill-btn" data-quick-action="summarize">
+                            <i data-lucide="file-text"></i> Summarize
+                        </button>
+                        <button type="button" class="hud-pill-btn" data-quick-action="research">
+                            <i data-lucide="search"></i> Research
+                        </button>
+                        <button type="button" class="hud-pill-btn" data-quick-action="plan">
+                            <i data-lucide="calendar"></i> Plan
+                        </button>
+                        <button type="button" class="hud-pill-btn" data-quick-action="code">
+                            <i data-lucide="code-2"></i> Generate Code
+                        </button>
+                        <button type="button" class="hud-pill-btn" data-quick-action="file">
+                            <i data-lucide="file-check"></i> Analyse File
+                        </button>
+                    </div>
+                </section>
+            </div>
+
+            <!-- 2. View: J.A.R.V.I.S. Tools -->
+            <div id="hud-right-view-tools" class="hud-right-view" hidden style="display:none;flex-direction:column;padding:16px;">
+                <section class="hud-section" id="hud-sec-tools">
+                    <div class="hud-section-header">
+                        <div class="hud-section-title-wrap">
+                            <span class="hud-section-title">J.A.R.V.I.S. Tools</span>
+                            <span class="hud-section-subtitle">Advanced tools and capabilities.</span>
+                        </div>
+                        <div class="hud-badge-online">
+                            <span class="dot"></span> 6/6 Online
+                        </div>
+                    </div>
+                    <div class="hud-grid-2col" style="margin-top:10px;">
+                        <button type="button" class="hud-pill-btn" data-hud-tool="web-search">
+                            <i data-lucide="globe"></i> Web Search
+                            <span class="tool-dot"></span>
+                        </button>
+                        <button type="button" class="hud-pill-btn" data-hud-tool="file-analyzer">
+                            <i data-lucide="file-search"></i> File Analyzer
+                            <span class="tool-dot"></span>
+                        </button>
+                        <button type="button" class="hud-pill-btn" data-hud-tool="vision">
+                            <i data-lucide="image"></i> Vision (Image)
+                            <span class="tool-dot"></span>
+                        </button>
+                        <button type="button" class="hud-pill-btn" data-hud-tool="dev-assistant">
+                            <i data-lucide="terminal"></i> Developer Assistant
+                            <span class="tool-dot"></span>
+                        </button>
+                        <button type="button" class="hud-pill-btn" data-hud-tool="system-control">
+                            <i data-lucide="cpu"></i> System Control
+                            <span class="tool-dot"></span>
+                        </button>
+                        <button type="button" class="hud-pill-btn" data-hud-tool="research-mode">
+                            <i data-lucide="flask-conical"></i> Research Mode
+                            <span class="tool-dot"></span>
+                        </button>
+                    </div>
+                </section>
+            </div>
+
+            <!-- 3. View: Tasks & Automations -->
+            <div id="hud-right-view-tasks" class="hud-right-view" hidden style="display:none;flex-direction:column;padding:16px;">
+                <section class="hud-section" id="hud-sec-tasks">
+                    <div class="hud-section-header">
+                        <div class="hud-section-title-wrap">
+                            <span class="hud-section-title">Tasks & Automations</span>
+                            <span class="hud-section-subtitle">Running tasks, scheduled jobs and progress.</span>
+                        </div>
+                        <i data-lucide="plus" id="hud-add-task-btn" title="Add new task" style="width:14px;height:14px;color:var(--hud-text-dim);cursor:pointer;"></i>
+                    </div>
+                    <div class="hud-card-list" id="hud-tasks-list" style="margin-top:10px;">
+                        <div style="padding:16px;text-align:center;color:var(--hud-text-dim);font-size:11px;">Loading tasks...</div>
+                    </div>
+                </section>
+            </div>
+
+            <!-- 4. View: Notifications -->
+            <div id="hud-right-view-notifs" class="hud-right-view" hidden style="display:none;flex-direction:column;padding:16px;">
+                <section class="hud-section" id="hud-sec-notifs">
+                    <div class="hud-section-header">
+                        <div class="hud-section-title-wrap">
+                            <span class="hud-section-title">Notifications</span>
+                            <span class="hud-section-subtitle">Updates, alerts and system messages.</span>
+                        </div>
+                        <button type="button" id="hud-clear-notifs" style="background:none;border:none;font-size:10px;color:var(--hud-text-mute);cursor:pointer;">Clear all</button>
+                    </div>
+                    <div class="hud-card-list" id="hud-notifs-list" style="margin-top:10px;">
+                        <div style="padding:16px;text-align:center;color:var(--hud-text-dim);font-size:11px;">No active alerts.</div>
+                    </div>
+                </section>
+            </div>
+        </div>
+
+        <!-- Far-Right Icon-Only Rail -->
+        <nav class="hud-nav-rail hud-nav-rail-right" id="hud-right-rail">
+            <button type="button" class="hud-rail-btn active" data-panel="quick" data-tooltip="Quick Actions" aria-label="Quick Actions">
+                <i data-lucide="zap"></i>
+            </button>
+            <button type="button" class="hud-rail-btn" data-panel="tools" data-tooltip="AI Tools" aria-label="AI Tools">
+                <i data-lucide="briefcase"></i>
+            </button>
+            <button type="button" class="hud-rail-btn" data-panel="tasks" data-tooltip="Tasks & Automations" aria-label="Tasks & Automations">
+                <i data-lucide="clipboard-check"></i>
+            </button>
+            <button type="button" class="hud-rail-btn" data-panel="notifs" data-tooltip="Notifications" aria-label="Notifications">
+                <i data-lucide="bell"></i>
+            </button>
+        </nav>
+    </aside>
+
+</div>
+
+<!-- ── FLOATING DRAGGABLE & RESIZABLE CHAT WINDOW ─────────────── -->
+<div class="hud-floating-chat hidden" id="hud-floating-chat">
+    <!-- Window Title Bar (Drag Handle) -->
+    <div class="hud-chat-window-head" id="hud-chat-drag-head">
+        <div class="hud-chat-window-title">
+            <i data-lucide="message-square"></i>
+            <span>J.A.R.V.I.S. Chat</span>
+            <div class="hud-badge-online" style="margin-left:6px;">
+                <span class="dot"></span> Online
+            </div>
+        </div>
+        <div class="hud-chat-window-controls">
+            <button type="button" class="hud-window-btn" id="hud-chat-btn-min" title="Minimize" aria-label="Minimize">_</button>
+            <button type="button" class="hud-window-btn" id="hud-chat-btn-max" title="Maximize" aria-label="Maximize">□</button>
+            <button type="button" class="hud-window-btn close" id="hud-chat-btn-close" title="Close" aria-label="Close">✕</button>
+        </div>
+    </div>
+
+    <!-- Window Body: Houses the real conversation list -->
+    <div class="hud-chat-window-body">
+        <div class="conversation-list" id="conversation-list">
+            <div class="conv-empty" id="conv-empty">
+                <div class="conv-empty-frame">
+                    <div class="conv-empty-scan"></div>
+                    <div class="conv-empty-title">STANDBY</div>
+                    <div class="conv-empty-copy">Ask anything.</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Window Footer: Secondary Quick Input -->
+    <div class="hud-chat-window-footer">
+        <div class="hud-input-capsule" style="max-width:100%;margin-top:0;">
+            <input type="text" id="hud-floating-input" class="hud-main-text-input" placeholder="Type a message..." autocomplete="off" />
+            <button type="button" class="hud-send-btn" id="hud-floating-send" title="Send" aria-label="Send">
+                <i data-lucide="send"></i>
+            </button>
+        </div>
+    </div>
+
+    <!-- Resizing Handle -->
+    <div class="hud-resize-handle" id="hud-chat-resize-grip"></div>
+</div>
+
+<!-- ── BACKWARD COMPATIBILITY DOM LAYER (Hidden) ───────────────── -->
+<div id="legacy-compat-layer" style="display:none;" aria-hidden="true">
+    <span id="date-display"></span>
+    <span id="clock-display"></span>
+    <span id="health-clock"></span>
+    <span id="health-date"></span>
+    <span id="session-id-display"></span>
+    <span id="header-online-label"></span>
+    <span id="dot-backend"></span>
+    <span id="scene-label"></span>
+    <span id="status-agent"></span>
+    <span id="status-pid"></span>
+    <span id="status-ws"></span>
+    <span id="audio-status"></span>
+    <div id="events-list"></div>
+    <div id="proactive-toast-stack"></div>
+    <div id="scene-stage"></div>
+    <div id="cinematic-layer"></div>
+    <div id="hud-wrapper"></div>
+    <div id="voice-btn"></div>
+    <span id="voice-label"></span>
+    <span id="voice-status-value"></span>
+    <span id="active-mode-value"></span>
+    <span id="idle-link-status"></span>
+    <span id="idle-voice-chip"></span>
+    <span id="idle-mode-chip"></span>
+    <canvas id="waveform-canvas"></canvas>
+    <polygon id="radial-waveform"></polygon>
+    <div id="mic-indicator"></div>
+    <div id="response-panel"></div>
+    <div id="response-progress"></div>
+    <div id="response-text"></div>
+    <div id="chat-history-popup"></div>
+    <div id="chat-history-list"></div>
+    <div id="chat-history-conversation"></div>
+    <button id="chat-history-btn"></button>
+    <button id="chat-history-close"></button>
+    <button id="chat-history-back"></button>
+    <div id="chat-history-title"></div>
+    <div id="chat-history-subtitle"></div>
+    <div id="hud-popup-layer"></div>
+    <div id="hud-popup-backdrop"></div>
+</div>
+
+<script src="app.js?v=hud_v1"></script>
+<script src="orb.js?v=hud_v1"></script>
+<script src="hud.js?v=hud_v1"></script>
+
+<script>
+// Synchronize floating chat input with main input and sendMessage
+(function() {
+    const floatInput = document.getElementById("hud-floating-input");
+    const floatSend = document.getElementById("hud-floating-send");
+    const mainInput = document.getElementById("chat-input");
+
+    if (floatInput && mainInput) {
+        floatInput.addEventListener("keydown", (e) => {
+            if (e.key === "Enter" && !e.shiftKey) {
+                e.preventDefault();
+                mainInput.value = floatInput.value;
+                floatInput.value = "";
+                if (typeof sendMessage === "function") sendMessage();
+            }
+        });
+    }
+
+    if (floatSend && mainInput) {
+        floatSend.addEventListener("click", () => {
+            if (floatInput) {
+                mainInput.value = floatInput.value;
+                floatInput.value = "";
+            }
+            if (typeof sendMessage === "function") sendMessage();
+        });
+    }
+})();
+</script>
+</body>
+</html>

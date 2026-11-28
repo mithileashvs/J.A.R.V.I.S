@@ -1,0 +1,584 @@
+[
+  {
+    "id": "SYS-01",
+    "type": "turn",
+    "prompt": "remind me to check the deployment at 5pm",
+    "source": "text",
+    "category": "08_system_tools_and_apps",
+    "expected": {
+      "intent": "REMINDER",
+      "execution_path": "STANDARD",
+      "tool_called": null,
+      "reply_normalized": "Reminder set \u2014 check the deployment, Monday, 16 November 2026 at <TIME>.",
+      "memory_injected": false,
+      "llm_call_count": 0
+    }
+  },
+  {
+    "id": "SYS-02",
+    "type": "turn",
+    "prompt": "set a timer for 10 minutes",
+    "source": "text",
+    "category": "08_system_tools_and_apps",
+    "expected": {
+      "intent": "REMINDER",
+      "execution_path": "STANDARD",
+      "tool_called": null,
+      "reply_normalized": "Timer set for 10 minutes: Timer.",
+      "memory_injected": false,
+      "llm_call_count": 0
+    }
+  },
+  {
+    "id": "SYS-03",
+    "type": "turn",
+    "prompt": "add task submit pull request",
+    "source": "text",
+    "category": "08_system_tools_and_apps",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "standard",
+      "tool_called": null,
+      "reply_normalized": "Task created: submit pull request",
+      "memory_injected": false,
+      "llm_call_count": 1
+    }
+  },
+  {
+    "id": "SYS-04",
+    "type": "turn",
+    "prompt": "list my tasks",
+    "source": "text",
+    "category": "08_system_tools_and_apps",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "standard",
+      "tool_called": null,
+      "reply_normalized": "No active tasks at the moment.",
+      "memory_injected": false,
+      "llm_call_count": 1
+    }
+  },
+  {
+    "id": "SYS-05",
+    "type": "turn",
+    "prompt": "show my reminders",
+    "source": "text",
+    "category": "08_system_tools_and_apps",
+    "expected": {
+      "intent": "REMINDER",
+      "execution_path": "STANDARD",
+      "tool_called": null,
+      "reply_normalized": "What time should I set that for? (For example, \"at 5pm\", \"tomorrow at 10am\", or \"in 2 hours\".)",
+      "memory_injected": false,
+      "llm_call_count": 1
+    }
+  },
+  {
+    "id": "SYS-06",
+    "type": "turn",
+    "prompt": "cancel timer",
+    "source": "text",
+    "category": "08_system_tools_and_apps",
+    "expected": {
+      "intent": "REMINDER",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "No active timer to cancel.",
+      "memory_injected": false,
+      "llm_call_count": 0
+    }
+  },
+  {
+    "id": "SYS-07",
+    "type": "turn",
+    "prompt": "mark task 1 as complete",
+    "source": "text",
+    "category": "08_system_tools_and_apps",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "standard",
+      "tool_called": null,
+      "reply_normalized": "Couldn't find a task matching '1'.",
+      "memory_injected": false,
+      "llm_call_count": 1
+    }
+  },
+  {
+    "id": "SYS-08",
+    "type": "turn",
+    "prompt": "create a reminder for daily standup tomorrow",
+    "source": "text",
+    "category": "08_system_tools_and_apps",
+    "expected": {
+      "intent": "REMINDER",
+      "execution_path": "STANDARD",
+      "tool_called": null,
+      "reply_normalized": "What time should I set that for? (For example, \"at 5pm\", \"tomorrow at 10am\", or \"in 2 hours\".)",
+      "memory_injected": false,
+      "llm_call_count": 0
+    }
+  },
+  {
+    "id": "SYS-09",
+    "type": "turn",
+    "prompt": "show active timers",
+    "source": "text",
+    "category": "08_system_tools_and_apps",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "STANDARD",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for show active timers]",
+      "memory_injected": false,
+      "llm_call_count": 2
+    }
+  },
+  {
+    "id": "SYS-10",
+    "type": "turn",
+    "prompt": "delete task 2",
+    "source": "text",
+    "category": "08_system_tools_and_apps",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "STANDARD",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for delete task 2]",
+      "memory_injected": false,
+      "llm_call_count": 2
+    }
+  },
+  {
+    "id": "SYS-11",
+    "type": "turn",
+    "prompt": "take a note: refactor handler table in C2",
+    "source": "text",
+    "category": "08_system_tools_and_apps",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "STANDARD",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for take a note: refactor handler ]",
+      "memory_injected": false,
+      "llm_call_count": 2
+    }
+  },
+  {
+    "id": "SYS-12",
+    "type": "turn",
+    "prompt": "show my notes",
+    "source": "text",
+    "category": "08_system_tools_and_apps",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "STANDARD",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for show my notes]",
+      "memory_injected": false,
+      "llm_call_count": 2
+    }
+  },
+  {
+    "id": "SYS-13",
+    "type": "turn",
+    "prompt": "search notes for refactor",
+    "source": "text",
+    "category": "08_system_tools_and_apps",
+    "expected": {
+      "intent": "WEB_SEARCH",
+      "execution_path": "STANDARD",
+      "tool_called": {
+        "name": "search_web",
+        "args": {
+          "query": "notes for refactor"
+        }
+      },
+      "reply_normalized": "[{'title': 'Test Result', 'url': 'https://example.com', 'snippet': 'Relevant information.'}]",
+      "memory_injected": false,
+      "llm_call_count": 0
+    }
+  },
+  {
+    "id": "SYS-14",
+    "type": "turn",
+    "prompt": "read note 1",
+    "source": "text",
+    "category": "08_system_tools_and_apps",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "STANDARD",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for read note 1]",
+      "memory_injected": false,
+      "llm_call_count": 2
+    }
+  },
+  {
+    "id": "SYS-15",
+    "type": "turn",
+    "prompt": "delete note about voice",
+    "source": "text",
+    "category": "08_system_tools_and_apps",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "STANDARD",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for delete note about voice]",
+      "memory_injected": false,
+      "llm_call_count": 2
+    }
+  },
+  {
+    "id": "SYS-16",
+    "type": "turn",
+    "prompt": "what is the cpu usage?",
+    "source": "text",
+    "category": "08_system_tools_and_apps",
+    "expected": {
+      "intent": "SYSTEM_MONITOR",
+      "execution_path": "FAST",
+      "tool_called": {
+        "name": "system_monitor",
+        "args": {}
+      },
+      "reply_normalized": "CPU is at 15%, memory at 40%, and disk at 50%.",
+      "memory_injected": false,
+      "llm_call_count": 0
+    }
+  },
+  {
+    "id": "SYS-17",
+    "type": "turn",
+    "prompt": "check system memory and disk",
+    "source": "text",
+    "category": "08_system_tools_and_apps",
+    "expected": {
+      "intent": "SYSTEM_MONITOR",
+      "execution_path": "STANDARD",
+      "tool_called": {
+        "name": "system_monitor",
+        "args": {}
+      },
+      "reply_normalized": "CPU is at 15%, memory at 40%, and disk at 50%.",
+      "memory_injected": false,
+      "llm_call_count": 0
+    }
+  },
+  {
+    "id": "SYS-18",
+    "type": "turn",
+    "prompt": "how much free disk space is available?",
+    "source": "text",
+    "category": "08_system_tools_and_apps",
+    "expected": {
+      "intent": "SYSTEM_MONITOR",
+      "execution_path": "STANDARD",
+      "tool_called": {
+        "name": "system_monitor",
+        "args": {}
+      },
+      "reply_normalized": "CPU is at 15%, memory at 40%, and disk at 50%.",
+      "memory_injected": false,
+      "llm_call_count": 0
+    }
+  },
+  {
+    "id": "SYS-19",
+    "type": "turn",
+    "prompt": "analyze disk storage for junk files",
+    "source": "text",
+    "category": "08_system_tools_and_apps",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "STANDARD",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for analyze disk storage for junk ]",
+      "memory_injected": false,
+      "llm_call_count": 2
+    }
+  },
+  {
+    "id": "SYS-20",
+    "type": "turn",
+    "prompt": "clean junk files",
+    "source": "text",
+    "category": "08_system_tools_and_apps",
+    "expected": {
+      "intent": "SYSTEM_STORAGE",
+      "execution_path": "ADVANCED",
+      "tool_called": {
+        "name": "system_storage_analyze",
+        "args": {}
+      },
+      "reply_normalized": "Nothing in SAFE_TO_CLEAN categories worth removing right now.",
+      "memory_injected": false,
+      "llm_call_count": 0
+    }
+  },
+  {
+    "id": "SYS-21",
+    "type": "turn",
+    "prompt": "find large files on my system",
+    "source": "text",
+    "category": "08_system_tools_and_apps",
+    "expected": {
+      "intent": "WEB_SEARCH",
+      "execution_path": "STANDARD",
+      "tool_called": {
+        "name": "search_web",
+        "args": {
+          "query": "large files on my system"
+        }
+      },
+      "reply_normalized": "[{'title': 'Test Result', 'url': 'https://example.com', 'snippet': 'Relevant information.'}]",
+      "memory_injected": false,
+      "llm_call_count": 0
+    }
+  },
+  {
+    "id": "SYS-22",
+    "type": "turn",
+    "prompt": "run security scan",
+    "source": "text",
+    "category": "08_system_tools_and_apps",
+    "expected": {
+      "intent": "APP_LAUNCH",
+      "execution_path": "STANDARD",
+      "tool_called": {
+        "name": "open_application",
+        "args": {
+          "app_name": "security scan"
+        }
+      },
+      "reply_normalized": "Done.",
+      "memory_injected": false,
+      "llm_call_count": 0
+    }
+  },
+  {
+    "id": "SYS-23",
+    "type": "turn",
+    "prompt": "check windows security status",
+    "source": "text",
+    "category": "08_system_tools_and_apps",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "STANDARD",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for check windows security status]",
+      "memory_injected": false,
+      "llm_call_count": 2
+    }
+  },
+  {
+    "id": "SYS-24",
+    "type": "turn",
+    "prompt": "are there any active security threats?",
+    "source": "text",
+    "category": "08_system_tools_and_apps",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "STANDARD",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for are there any active security ]",
+      "memory_injected": false,
+      "llm_call_count": 2
+    }
+  },
+  {
+    "id": "SYS-25",
+    "type": "turn",
+    "prompt": "check running processes",
+    "source": "text",
+    "category": "08_system_tools_and_apps",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "STANDARD",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for check running processes]",
+      "memory_injected": false,
+      "llm_call_count": 2
+    }
+  },
+  {
+    "id": "SYS-26",
+    "type": "turn",
+    "prompt": "is port 8000 in use?",
+    "source": "text",
+    "category": "08_system_tools_and_apps",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "STANDARD",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for is port 8000 in use?]",
+      "memory_injected": false,
+      "llm_call_count": 2
+    }
+  },
+  {
+    "id": "SYS-27",
+    "type": "turn",
+    "prompt": "open notepad",
+    "source": "text",
+    "category": "08_system_tools_and_apps",
+    "expected": {
+      "intent": "APP_LAUNCH",
+      "execution_path": "STANDARD",
+      "tool_called": {
+        "name": "open_application",
+        "args": {
+          "app_name": "notepad"
+        }
+      },
+      "reply_normalized": "Done.",
+      "memory_injected": false,
+      "llm_call_count": 0
+    }
+  },
+  {
+    "id": "SYS-28",
+    "type": "turn",
+    "prompt": "open calculator",
+    "source": "text",
+    "category": "08_system_tools_and_apps",
+    "expected": {
+      "intent": "APP_LAUNCH",
+      "execution_path": "STANDARD",
+      "tool_called": {
+        "name": "open_application",
+        "args": {
+          "app_name": "calculator"
+        }
+      },
+      "reply_normalized": "Done.",
+      "memory_injected": false,
+      "llm_call_count": 0
+    }
+  },
+  {
+    "id": "SYS-29",
+    "type": "turn",
+    "prompt": "close notepad",
+    "source": "text",
+    "category": "08_system_tools_and_apps",
+    "expected": {
+      "intent": "APP_CLOSE",
+      "execution_path": "STANDARD",
+      "tool_called": {
+        "name": "close_application",
+        "args": {
+          "app_name": "notepad"
+        }
+      },
+      "reply_normalized": "Done.",
+      "memory_injected": false,
+      "llm_call_count": 0
+    }
+  },
+  {
+    "id": "SYS-30",
+    "type": "turn",
+    "prompt": "open website https://github.com",
+    "source": "text",
+    "category": "08_system_tools_and_apps",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "STANDARD",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for open website https://github.co]",
+      "memory_injected": false,
+      "llm_call_count": 2
+    }
+  },
+  {
+    "id": "SYS-31",
+    "type": "turn",
+    "prompt": "search web for fastapi background tasks",
+    "source": "text",
+    "category": "08_system_tools_and_apps",
+    "expected": {
+      "intent": "WEB_SEARCH",
+      "execution_path": "STANDARD",
+      "tool_called": {
+        "name": "search_web",
+        "args": {
+          "query": "web for fastapi background tasks"
+        }
+      },
+      "reply_normalized": "[{'title': 'Test Result', 'url': 'https://example.com', 'snippet': 'Relevant information.'}]",
+      "memory_injected": false,
+      "llm_call_count": 0
+    }
+  },
+  {
+    "id": "SYS-32",
+    "type": "turn",
+    "prompt": "run terminal echo test",
+    "source": "text",
+    "category": "08_system_tools_and_apps",
+    "expected": {
+      "intent": "TERMINAL",
+      "execution_path": "ADVANCED",
+      "tool_called": {
+        "name": "run_terminal_command",
+        "args": {
+          "command": "terminal echo test"
+        }
+      },
+      "reply_normalized": "COMMAND\nterminal echo test\n\nEXIT CODE\n0\n\nOUTPUT\ntest output",
+      "memory_injected": false,
+      "llm_call_count": 0
+    }
+  },
+  {
+    "id": "SYS-33",
+    "type": "turn",
+    "prompt": "run terminal git status",
+    "source": "text",
+    "category": "08_system_tools_and_apps",
+    "expected": {
+      "intent": "TERMINAL",
+      "execution_path": "ADVANCED",
+      "tool_called": {
+        "name": "run_terminal_command",
+        "args": {
+          "command": "terminal git status"
+        }
+      },
+      "reply_normalized": "COMMAND\nterminal git status\n\nEXIT CODE\n0\n\nOUTPUT\ntest output",
+      "memory_injected": false,
+      "llm_call_count": 0
+    }
+  },
+  {
+    "id": "SYS-34",
+    "type": "turn",
+    "prompt": "check git branch",
+    "source": "text",
+    "category": "08_system_tools_and_apps",
+    "expected": {
+      "intent": "GIT",
+      "execution_path": "STANDARD",
+      "tool_called": null,
+      "reply_normalized": "CHANGES SUMMARY\n\n2 file(s) modified.\n\ntests/voice/test_voice_intelligence_phase3.py (tests)\ntests/golden/ (tests)",
+      "memory_injected": false,
+      "llm_call_count": 0
+    }
+  },
+  {
+    "id": "SYS-35",
+    "type": "turn",
+    "prompt": "generate commit message for staged changes",
+    "source": "text",
+    "category": "08_system_tools_and_apps",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "STANDARD",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for generate commit message for st]",
+      "memory_injected": false,
+      "llm_call_count": 2
+    }
+  }
+]

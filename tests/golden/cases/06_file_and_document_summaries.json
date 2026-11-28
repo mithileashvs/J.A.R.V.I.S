@@ -1,0 +1,669 @@
+[
+  {
+    "id": "DOC-01",
+    "type": "turn",
+    "prompt": "summarize this uploaded pdf",
+    "source": "text",
+    "session_state": {
+      "attachments": [
+        {
+          "kind": "document",
+          "filename": "specification.pdf",
+          "text": "J.A.R.V.I.S. system architecture and design specifications."
+        }
+      ]
+    },
+    "category": "06_file_and_document_summaries",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "standard",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for summarize this uploaded pdf]",
+      "memory_injected": false,
+      "llm_call_count": 1,
+      "prompt_sent_to_llm": "summarize this uploaded pdf\n\nThe user asked a question about the uploaded document 'specification.pdf' (Document).\nUser Question: \"summarize this uploaded pdf\"\n\nAnswer the user's question accurately using ONLY the verified excerpts below.\nIf the answer is not mentioned in these excerpts, state plainly that the document does not mention it rather than guessing.\n\n=== BEGIN UNTRUSTED DOCUMENT CONTENT ===\n[Section: J.A.R.V.I.S. system architecture and design specifications.]\nJ.A.R.V.I.S. system architecture and design specifications.\n=== END UNTRUSTED DOCUMENT CONTENT ==="
+    }
+  },
+  {
+    "id": "DOC-02",
+    "type": "turn",
+    "prompt": "can you summarize the attached document?",
+    "source": "text",
+    "session_state": {
+      "attachments": [
+        {
+          "kind": "document",
+          "filename": "specification.pdf",
+          "text": "J.A.R.V.I.S. system architecture and design specifications."
+        }
+      ]
+    },
+    "category": "06_file_and_document_summaries",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "standard",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for can you summarize the attached]",
+      "memory_injected": false,
+      "llm_call_count": 1,
+      "prompt_sent_to_llm": "can you summarize the attached document?\n\nThe user asked a question about the uploaded document 'specification.pdf' (Document).\nUser Question: \"can you summarize the attached document?\"\n\nAnswer the user's question accurately using ONLY the verified excerpts below.\nIf the answer is not mentioned in these excerpts, state plainly that the document does not mention it rather than guessing.\n\n=== BEGIN UNTRUSTED DOCUMENT CONTENT ===\n[Section: J.A.R.V.I.S. system architecture and design specifications.]\nJ.A.R.V.I.S. system architecture and design specifications.\n=== END UNTRUSTED DOCUMENT CONTENT ==="
+    }
+  },
+  {
+    "id": "DOC-03",
+    "type": "turn",
+    "prompt": "give me a summary of this file",
+    "source": "text",
+    "session_state": {
+      "attachments": [
+        {
+          "kind": "document",
+          "filename": "specification.pdf",
+          "text": "J.A.R.V.I.S. system architecture and design specifications."
+        }
+      ]
+    },
+    "category": "06_file_and_document_summaries",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "standard",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for give me a summary of this file]",
+      "memory_injected": false,
+      "llm_call_count": 1,
+      "prompt_sent_to_llm": "give me a summary of this file\n\nThe user asked a question about the uploaded document 'specification.pdf' (Document).\nUser Question: \"give me a summary of this file\"\n\nAnswer the user's question accurately using ONLY the verified excerpts below.\nIf the answer is not mentioned in these excerpts, state plainly that the document does not mention it rather than guessing.\n\n=== BEGIN UNTRUSTED DOCUMENT CONTENT ===\n[Section: J.A.R.V.I.S. system architecture and design specifications.]\nJ.A.R.V.I.S. system architecture and design specifications.\n=== END UNTRUSTED DOCUMENT CONTENT ==="
+    }
+  },
+  {
+    "id": "DOC-04",
+    "type": "turn",
+    "prompt": "explain this uploaded document in detail",
+    "source": "text",
+    "session_state": {
+      "attachments": [
+        {
+          "kind": "document",
+          "filename": "specification.pdf",
+          "text": "J.A.R.V.I.S. system architecture and design specifications."
+        }
+      ]
+    },
+    "category": "06_file_and_document_summaries",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "standard",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for explain this uploaded document]",
+      "memory_injected": false,
+      "llm_call_count": 1,
+      "prompt_sent_to_llm": "explain this uploaded document in detail\n\nThe user asked a question about the uploaded document 'specification.pdf' (Document).\nUser Question: \"explain this uploaded document in detail\"\n\nAnswer the user's question accurately using ONLY the verified excerpts below.\nIf the answer is not mentioned in these excerpts, state plainly that the document does not mention it rather than guessing.\n\n=== BEGIN UNTRUSTED DOCUMENT CONTENT ===\n[Section: J.A.R.V.I.S. system architecture and design specifications.]\nJ.A.R.V.I.S. system architecture and design specifications.\n=== END UNTRUSTED DOCUMENT CONTENT ==="
+    }
+  },
+  {
+    "id": "DOC-05",
+    "type": "turn",
+    "prompt": "review the attached pdf",
+    "source": "text",
+    "session_state": {
+      "attachments": [
+        {
+          "kind": "document",
+          "filename": "specification.pdf",
+          "text": "J.A.R.V.I.S. system architecture and design specifications."
+        }
+      ]
+    },
+    "category": "06_file_and_document_summaries",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "standard",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for review the attached pdf]",
+      "memory_injected": false,
+      "llm_call_count": 1,
+      "prompt_sent_to_llm": "review the attached pdf\n\nThe user asked a question about the uploaded document 'specification.pdf' (Document).\nUser Question: \"review the attached pdf\"\n\nAnswer the user's question accurately using ONLY the verified excerpts below.\nIf the answer is not mentioned in these excerpts, state plainly that the document does not mention it rather than guessing.\n\n=== BEGIN UNTRUSTED DOCUMENT CONTENT ===\n[Section: J.A.R.V.I.S. system architecture and design specifications.]\nJ.A.R.V.I.S. system architecture and design specifications.\n=== END UNTRUSTED DOCUMENT CONTENT ==="
+    }
+  },
+  {
+    "id": "DOC-06",
+    "type": "turn",
+    "prompt": "analyze this document",
+    "source": "text",
+    "session_state": {
+      "attachments": [
+        {
+          "kind": "document",
+          "filename": "specification.pdf",
+          "text": "J.A.R.V.I.S. system architecture and design specifications."
+        }
+      ]
+    },
+    "category": "06_file_and_document_summaries",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "standard",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for analyze this document]",
+      "memory_injected": false,
+      "llm_call_count": 1,
+      "prompt_sent_to_llm": "analyze this document\n\nThe user asked a question about the uploaded document 'specification.pdf' (Document).\nUser Question: \"analyze this document\"\n\nAnswer the user's question accurately using ONLY the verified excerpts below.\nIf the answer is not mentioned in these excerpts, state plainly that the document does not mention it rather than guessing.\n\n=== BEGIN UNTRUSTED DOCUMENT CONTENT ===\n[Section: J.A.R.V.I.S. system architecture and design specifications.]\nJ.A.R.V.I.S. system architecture and design specifications.\n=== END UNTRUSTED DOCUMENT CONTENT ==="
+    }
+  },
+  {
+    "id": "DOC-07",
+    "type": "turn",
+    "prompt": "summarize notes.txt",
+    "source": "text",
+    "session_state": {
+      "attachments": [
+        {
+          "kind": "document",
+          "filename": "specification.pdf",
+          "text": "J.A.R.V.I.S. system architecture and design specifications."
+        }
+      ]
+    },
+    "category": "06_file_and_document_summaries",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "standard",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for summarize notes.txt]",
+      "memory_injected": false,
+      "llm_call_count": 1,
+      "prompt_sent_to_llm": "summarize notes.txt\n\nThe user asked a question about the uploaded document 'specification.pdf' (Document).\nUser Question: \"summarize notes.txt\"\n\nAnswer the user's question accurately using ONLY the verified excerpts below.\nIf the answer is not mentioned in these excerpts, state plainly that the document does not mention it rather than guessing.\n\n=== BEGIN UNTRUSTED DOCUMENT CONTENT ===\n[Section: J.A.R.V.I.S. system architecture and design specifications.]\nJ.A.R.V.I.S. system architecture and design specifications.\n=== END UNTRUSTED DOCUMENT CONTENT ==="
+    }
+  },
+  {
+    "id": "DOC-08",
+    "type": "turn",
+    "prompt": "summarize C:/docs/report.pdf",
+    "source": "text",
+    "session_state": {
+      "attachments": [
+        {
+          "kind": "document",
+          "filename": "specification.pdf",
+          "text": "J.A.R.V.I.S. system architecture and design specifications."
+        }
+      ]
+    },
+    "category": "06_file_and_document_summaries",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "standard",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for summarize C:/docs/report.pdf]",
+      "memory_injected": false,
+      "llm_call_count": 1,
+      "prompt_sent_to_llm": "summarize C:/docs/report.pdf\n\nThe user asked a question about the uploaded document 'specification.pdf' (Document).\nUser Question: \"summarize C:/docs/report.pdf\"\n\nAnswer the user's question accurately using ONLY the verified excerpts below.\nIf the answer is not mentioned in these excerpts, state plainly that the document does not mention it rather than guessing.\n\n=== BEGIN UNTRUSTED DOCUMENT CONTENT ===\n[Section: J.A.R.V.I.S. system architecture and design specifications.]\nJ.A.R.V.I.S. system architecture and design specifications.\n=== END UNTRUSTED DOCUMENT CONTENT ==="
+    }
+  },
+  {
+    "id": "DOC-09",
+    "type": "turn",
+    "prompt": "break down this attachment",
+    "source": "text",
+    "session_state": {
+      "attachments": [
+        {
+          "kind": "document",
+          "filename": "specification.pdf",
+          "text": "J.A.R.V.I.S. system architecture and design specifications."
+        }
+      ]
+    },
+    "category": "06_file_and_document_summaries",
+    "expected": {
+      "intent": "FILE_OPERATION",
+      "execution_path": "STANDARD",
+      "tool_called": null,
+      "reply_normalized": "Which file should I open?",
+      "memory_injected": false,
+      "llm_call_count": 0,
+      "prompt_sent_to_llm": null
+    }
+  },
+  {
+    "id": "DOC-10",
+    "type": "turn",
+    "prompt": "examine the uploaded spreadsheet",
+    "source": "text",
+    "session_state": {
+      "attachments": [
+        {
+          "kind": "document",
+          "filename": "specification.pdf",
+          "text": "J.A.R.V.I.S. system architecture and design specifications."
+        }
+      ]
+    },
+    "category": "06_file_and_document_summaries",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "standard",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for examine the uploaded spreadshe]",
+      "memory_injected": false,
+      "llm_call_count": 1,
+      "prompt_sent_to_llm": "examine the uploaded spreadsheet\n\nThe user asked a question about the uploaded document 'specification.pdf' (Document).\nUser Question: \"examine the uploaded spreadsheet\"\n\nAnswer the user's question accurately using ONLY the verified excerpts below.\nIf the answer is not mentioned in these excerpts, state plainly that the document does not mention it rather than guessing.\n\n=== BEGIN UNTRUSTED DOCUMENT CONTENT ===\n[Section: J.A.R.V.I.S. system architecture and design specifications.]\nJ.A.R.V.I.S. system architecture and design specifications.\n=== END UNTRUSTED DOCUMENT CONTENT ==="
+    }
+  },
+  {
+    "id": "DOC-11",
+    "type": "turn",
+    "prompt": "summarize this pdf",
+    "source": "text",
+    "session_state": {
+      "attachments": [
+        {
+          "kind": "document",
+          "filename": "specification.pdf",
+          "text": "J.A.R.V.I.S. system architecture and design specifications."
+        }
+      ]
+    },
+    "category": "06_file_and_document_summaries",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "standard",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for summarize this pdf]",
+      "memory_injected": false,
+      "llm_call_count": 1,
+      "prompt_sent_to_llm": "summarize this pdf\n\nThe user asked a question about the uploaded document 'specification.pdf' (Document).\nUser Question: \"summarize this pdf\"\n\nAnswer the user's question accurately using ONLY the verified excerpts below.\nIf the answer is not mentioned in these excerpts, state plainly that the document does not mention it rather than guessing.\n\n=== BEGIN UNTRUSTED DOCUMENT CONTENT ===\n[Section: J.A.R.V.I.S. system architecture and design specifications.]\nJ.A.R.V.I.S. system architecture and design specifications.\n=== END UNTRUSTED DOCUMENT CONTENT ==="
+    }
+  },
+  {
+    "id": "DOC-12",
+    "type": "turn",
+    "prompt": "review this file",
+    "source": "text",
+    "session_state": {
+      "attachments": [
+        {
+          "kind": "document",
+          "filename": "specification.pdf",
+          "text": "J.A.R.V.I.S. system architecture and design specifications."
+        }
+      ]
+    },
+    "category": "06_file_and_document_summaries",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "standard",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for review this file]",
+      "memory_injected": false,
+      "llm_call_count": 1,
+      "prompt_sent_to_llm": "review this file\n\nThe user asked a question about the uploaded document 'specification.pdf' (Document).\nUser Question: \"review this file\"\n\nAnswer the user's question accurately using ONLY the verified excerpts below.\nIf the answer is not mentioned in these excerpts, state plainly that the document does not mention it rather than guessing.\n\n=== BEGIN UNTRUSTED DOCUMENT CONTENT ===\n[Section: J.A.R.V.I.S. system architecture and design specifications.]\nJ.A.R.V.I.S. system architecture and design specifications.\n=== END UNTRUSTED DOCUMENT CONTENT ==="
+    }
+  },
+  {
+    "id": "DOC-13",
+    "type": "turn",
+    "prompt": "read this attached document",
+    "source": "text",
+    "session_state": {
+      "attachments": [
+        {
+          "kind": "document",
+          "filename": "specification.pdf",
+          "text": "J.A.R.V.I.S. system architecture and design specifications."
+        }
+      ]
+    },
+    "category": "06_file_and_document_summaries",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "standard",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for read this attached document]",
+      "memory_injected": false,
+      "llm_call_count": 1,
+      "prompt_sent_to_llm": "read this attached document\n\nThe user asked a question about the uploaded document 'specification.pdf' (Document).\nUser Question: \"read this attached document\"\n\nAnswer the user's question accurately using ONLY the verified excerpts below.\nIf the answer is not mentioned in these excerpts, state plainly that the document does not mention it rather than guessing.\n\n=== BEGIN UNTRUSTED DOCUMENT CONTENT ===\n[Section: J.A.R.V.I.S. system architecture and design specifications.]\nJ.A.R.V.I.S. system architecture and design specifications.\n=== END UNTRUSTED DOCUMENT CONTENT ==="
+    }
+  },
+  {
+    "id": "DOC-14",
+    "type": "turn",
+    "prompt": "overview of this uploaded file",
+    "source": "text",
+    "session_state": {
+      "attachments": [
+        {
+          "kind": "document",
+          "filename": "specification.pdf",
+          "text": "J.A.R.V.I.S. system architecture and design specifications."
+        }
+      ]
+    },
+    "category": "06_file_and_document_summaries",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "standard",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for overview of this uploaded file]",
+      "memory_injected": false,
+      "llm_call_count": 1,
+      "prompt_sent_to_llm": "overview of this uploaded file\n\nThe user asked a question about the uploaded document 'specification.pdf' (Document).\nUser Question: \"overview of this uploaded file\"\n\nAnswer the user's question accurately using ONLY the verified excerpts below.\nIf the answer is not mentioned in these excerpts, state plainly that the document does not mention it rather than guessing.\n\n=== BEGIN UNTRUSTED DOCUMENT CONTENT ===\n[Section: J.A.R.V.I.S. system architecture and design specifications.]\nJ.A.R.V.I.S. system architecture and design specifications.\n=== END UNTRUSTED DOCUMENT CONTENT ==="
+    }
+  },
+  {
+    "id": "DOC-15",
+    "type": "turn",
+    "prompt": "Summarize the key architectural benefits of microservices",
+    "source": "text",
+    "category": "06_file_and_document_summaries",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for Summarize the key architectura]",
+      "memory_injected": false,
+      "llm_call_count": 1,
+      "prompt_sent_to_llm": "Summarize the key architectural benefits of microservices"
+    }
+  },
+  {
+    "id": "DOC-16",
+    "type": "turn",
+    "prompt": "summarize the French Revolution",
+    "source": "text",
+    "category": "06_file_and_document_summaries",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for summarize the French Revolutio]",
+      "memory_injected": false,
+      "llm_call_count": 1,
+      "prompt_sent_to_llm": "summarize the French Revolution"
+    }
+  },
+  {
+    "id": "DOC-17",
+    "type": "turn",
+    "prompt": "give me a summary of quantum mechanics",
+    "source": "text",
+    "category": "06_file_and_document_summaries",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for give me a summary of quantum m]",
+      "memory_injected": false,
+      "llm_call_count": 1,
+      "prompt_sent_to_llm": "give me a summary of quantum mechanics"
+    }
+  },
+  {
+    "id": "DOC-18",
+    "type": "turn",
+    "prompt": "briefly explain how DNS works",
+    "source": "text",
+    "category": "06_file_and_document_summaries",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for briefly explain how DNS works]",
+      "memory_injected": false,
+      "llm_call_count": 1,
+      "prompt_sent_to_llm": "briefly explain how DNS works"
+    }
+  },
+  {
+    "id": "DOC-19",
+    "type": "turn",
+    "prompt": "summarize python async and await concepts",
+    "source": "text",
+    "category": "06_file_and_document_summaries",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for summarize python async and awa]",
+      "memory_injected": false,
+      "llm_call_count": 1,
+      "prompt_sent_to_llm": "summarize python async and await concepts"
+    }
+  },
+  {
+    "id": "DOC-20",
+    "type": "turn",
+    "prompt": "overview of relational database indexing",
+    "source": "text",
+    "category": "06_file_and_document_summaries",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for overview of relational databas]",
+      "memory_injected": false,
+      "llm_call_count": 1,
+      "prompt_sent_to_llm": "overview of relational database indexing"
+    }
+  },
+  {
+    "id": "DOC-21",
+    "type": "turn",
+    "prompt": "summarize the main differences between TCP and UDP",
+    "source": "text",
+    "category": "06_file_and_document_summaries",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for summarize the main differences]",
+      "memory_injected": false,
+      "llm_call_count": 1,
+      "prompt_sent_to_llm": "summarize the main differences between TCP and UDP"
+    }
+  },
+  {
+    "id": "DOC-22",
+    "type": "turn",
+    "prompt": "can you explain how neural networks learn?",
+    "source": "text",
+    "category": "06_file_and_document_summaries",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for can you explain how neural net]",
+      "memory_injected": false,
+      "llm_call_count": 1,
+      "prompt_sent_to_llm": "can you explain how neural networks learn?"
+    }
+  },
+  {
+    "id": "DOC-23",
+    "type": "turn",
+    "prompt": "summarize why clean architecture matters",
+    "source": "text",
+    "category": "06_file_and_document_summaries",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for summarize why clean architectu]",
+      "memory_injected": false,
+      "llm_call_count": 1,
+      "prompt_sent_to_llm": "summarize why clean architecture matters"
+    }
+  },
+  {
+    "id": "DOC-24",
+    "type": "turn",
+    "prompt": "give me a summary of the theory of relativity",
+    "source": "text",
+    "category": "06_file_and_document_summaries",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for give me a summary of the theor]",
+      "memory_injected": false,
+      "llm_call_count": 1,
+      "prompt_sent_to_llm": "give me a summary of the theory of relativity"
+    }
+  },
+  {
+    "id": "DOC-25",
+    "type": "turn",
+    "prompt": "summarize the solid design principles",
+    "source": "text",
+    "category": "06_file_and_document_summaries",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for summarize the solid design pri]",
+      "memory_injected": false,
+      "llm_call_count": 1,
+      "prompt_sent_to_llm": "summarize the solid design principles"
+    }
+  },
+  {
+    "id": "DOC-26",
+    "type": "turn",
+    "prompt": "explain recursion in computer science",
+    "source": "text",
+    "category": "06_file_and_document_summaries",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for explain recursion in computer ]",
+      "memory_injected": false,
+      "llm_call_count": 1,
+      "prompt_sent_to_llm": "explain recursion in computer science"
+    }
+  },
+  {
+    "id": "DOC-REAL-01",
+    "type": "turn",
+    "prompt": "What are the latency targets in the document?",
+    "source": "text",
+    "session_state": {
+      "attachments": [
+        {
+          "kind": "document",
+          "filename": "architecture.md",
+          "text": "# Architecture\nLocalVoiceService uses Piper and Whisper on CUDA.\nLatency targets:\n- Fast path: < 500ms\n- Document Q&A: < 2.0s\n- Streaming first token: < 800ms\nAll communication is local HTTPS."
+        }
+      ]
+    },
+    "category": "06_file_and_document_summaries",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "standard",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for What are the latency targets i]",
+      "memory_injected": false,
+      "llm_call_count": 1,
+      "prompt_sent_to_llm": "What are the latency targets in the document?\n\nThe user asked a question about the uploaded document 'architecture.md' (Document).\nUser Question: \"What are the latency targets in the document?\"\n\nAnswer the user's question accurately using ONLY the verified excerpts below.\nIf the answer is not mentioned in these excerpts, state plainly that the document does not mention it rather than guessing.\n\n=== BEGIN UNTRUSTED DOCUMENT CONTENT ===\n[Section: Architecture]\n# Architecture\nLocalVoiceService uses Piper and Whisper on CUDA.\nLatency targets:\n- Fast path: < 500ms\n- Document Q&A: < 2.0s\n- Streaming first token: < 800ms\nAll communication is local HTTPS.\n=== END UNTRUSTED DOCUMENT CONTENT ==="
+    }
+  },
+  {
+    "id": "DOC-REAL-02",
+    "type": "turn",
+    "prompt": "What database and indexing are used in this document?",
+    "source": "text",
+    "session_state": {
+      "attachments": [
+        {
+          "kind": "document",
+          "filename": "database_notes.txt",
+          "text": "Project memory uses SQLite with FTS5 indexing. The database file is located at data/jarvis_memory.db. Transactions use WAL mode for concurrent access."
+        }
+      ]
+    },
+    "category": "06_file_and_document_summaries",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "standard",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for What database and indexing are]",
+      "memory_injected": false,
+      "llm_call_count": 1,
+      "prompt_sent_to_llm": "What database and indexing are used in this document?\n\nThe user asked a question about the uploaded document 'database_notes.txt' (Document).\nUser Question: \"What database and indexing are used in this document?\"\n\nAnswer the user's question accurately using ONLY the verified excerpts below.\nIf the answer is not mentioned in these excerpts, state plainly that the document does not mention it rather than guessing.\n\n=== BEGIN UNTRUSTED DOCUMENT CONTENT ===\n[Section: Project memory uses SQLite with FTS5 indexing. The database ]\nProject memory uses SQLite with FTS5 indexing. The database file is located at data/jarvis_memory.db. Transactions use WAL mode for concurrent access.\n=== END UNTRUSTED DOCUMENT CONTENT ==="
+    }
+  },
+  {
+    "id": "DOC-REAL-03",
+    "type": "turn",
+    "prompt": "What are the security recommendations in the report?",
+    "source": "text",
+    "session_state": {
+      "attachments": [
+        {
+          "kind": "document",
+          "filename": "security_review.md",
+          "text": "# Security Review\nKey recommendations:\n1. Require X-Jarvis-Client header on token issuance.\n2. Reject external Host headers like evil.com.\n3. Rate limit bootstrap requests to 30 per minute."
+        }
+      ]
+    },
+    "category": "06_file_and_document_summaries",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "standard",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for What are the security recommen]",
+      "memory_injected": false,
+      "llm_call_count": 1,
+      "prompt_sent_to_llm": "What are the security recommendations in the report?\n\nThe user asked a question about the uploaded document 'security_review.md' (Document).\nUser Question: \"What are the security recommendations in the report?\"\n\nAnswer the user's question accurately using ONLY the verified excerpts below.\nIf the answer is not mentioned in these excerpts, state plainly that the document does not mention it rather than guessing.\n\n=== BEGIN UNTRUSTED DOCUMENT CONTENT ===\n[Section: Security Review]\n# Security Review\nKey recommendations:\n1. Require X-Jarvis-Client header on token issuance.\n2. Reject external Host headers like evil.com.\n3. Rate limit bootstrap requests to 30 per minute.\n=== END UNTRUSTED DOCUMENT CONTENT ==="
+    }
+  },
+  {
+    "id": "DOC-REAL-04",
+    "type": "turn",
+    "prompt": "What endpoints are listed in the attached specification?",
+    "source": "text",
+    "session_state": {
+      "attachments": [
+        {
+          "kind": "document",
+          "filename": "api_spec.txt",
+          "text": "API Endpoints:\nGET /status - Health check and system vitals\nPOST /chat - Main conversational turn pipeline\nPOST /api/auth/token - Bootstrap authorization token issuance"
+        }
+      ]
+    },
+    "category": "06_file_and_document_summaries",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "standard",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for What endpoints are listed in t]",
+      "memory_injected": false,
+      "llm_call_count": 1,
+      "prompt_sent_to_llm": "What endpoints are listed in the attached specification?\n\nThe user asked a question about the uploaded document 'api_spec.txt' (Document).\nUser Question: \"What endpoints are listed in the attached specification?\"\n\nAnswer the user's question accurately using ONLY the verified excerpts below.\nIf the answer is not mentioned in these excerpts, state plainly that the document does not mention it rather than guessing.\n\n=== BEGIN UNTRUSTED DOCUMENT CONTENT ===\n[Section: API Endpoints:]\nAPI Endpoints:\nGET /status - Health check and system vitals\nPOST /chat - Main conversational turn pipeline\nPOST /api/auth/token - Bootstrap authorization token issuance\n=== END UNTRUSTED DOCUMENT CONTENT ==="
+    }
+  },
+  {
+    "id": "DOC-REAL-05",
+    "type": "turn",
+    "prompt": "What is the background job timeout in this config file?",
+    "source": "text",
+    "session_state": {
+      "attachments": [
+        {
+          "kind": "document",
+          "filename": "system_config.txt",
+          "text": "System Configuration:\nmax_turn_seconds = 30\nbackground_job_timeout = 60\ndefault_num_ctx = 2048\nlog_level = INFO"
+        }
+      ]
+    },
+    "category": "06_file_and_document_summaries",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "standard",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for What is the background job tim]",
+      "memory_injected": false,
+      "llm_call_count": 1,
+      "prompt_sent_to_llm": "What is the background job timeout in this config file?\n\nThe user asked a question about the uploaded document 'system_config.txt' (Document).\nUser Question: \"What is the background job timeout in this config file?\"\n\nAnswer the user's question accurately using ONLY the verified excerpts below.\nIf the answer is not mentioned in these excerpts, state plainly that the document does not mention it rather than guessing.\n\n=== BEGIN UNTRUSTED DOCUMENT CONTENT ===\n[Section: System Configuration:]\nSystem Configuration:\nmax_turn_seconds = 30\nbackground_job_timeout = 60\ndefault_num_ctx = 2048\nlog_level = INFO\n=== END UNTRUSTED DOCUMENT CONTENT ==="
+    }
+  }
+]

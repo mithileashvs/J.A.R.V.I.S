@@ -1,0 +1,18 @@
+# Set default behaviour to automatically normalize line endings
+* text=auto
+
+# Enforce LF for cross-platform source files
+*.py text eol=lf
+*.js text eol=lf
+*.css text eol=lf
+*.html text eol=lf
+*.md text eol=lf
+*.json text eol=lf
+*.yaml text eol=lf
+*.yml text eol=lf
+*.dart text eol=lf
+*.kt text eol=lf
+
+# Enforce CRLF for Windows-specific script files
+*.bat text eol=crlf
+*.ps1 text eol=crlf

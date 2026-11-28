@@ -1,0 +1,304 @@
+[
+  {
+    "id": "GREET-01",
+    "type": "turn",
+    "prompt": "my code isn't working",
+    "source": "text",
+    "category": "04_greetings_and_chitchat",
+    "expected": {
+      "intent": "DEVELOPER_MODE",
+      "execution_path": "STANDARD",
+      "tool_called": null,
+      "reply_normalized": "Developer mode active. What should I debug?",
+      "memory_injected": false,
+      "llm_call_count": 0
+    }
+  },
+  {
+    "id": "GREET-02",
+    "type": "turn",
+    "prompt": "I fixed the bug!",
+    "source": "text",
+    "category": "04_greetings_and_chitchat",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "STANDARD",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for I fixed the bug!]",
+      "memory_injected": false,
+      "llm_call_count": 2
+    }
+  },
+  {
+    "id": "GREET-03",
+    "type": "turn",
+    "prompt": "I have an idea",
+    "source": "text",
+    "category": "04_greetings_and_chitchat",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "STANDARD",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for I have an idea]",
+      "memory_injected": false,
+      "llm_call_count": 2
+    }
+  },
+  {
+    "id": "GREET-04",
+    "type": "turn",
+    "prompt": "good morning Jarvis",
+    "source": "text",
+    "category": "04_greetings_and_chitchat",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "STANDARD",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for good morning Jarvis]",
+      "memory_injected": false,
+      "llm_call_count": 2
+    }
+  },
+  {
+    "id": "GREET-05",
+    "type": "turn",
+    "prompt": "how are you doing today?",
+    "source": "text",
+    "category": "04_greetings_and_chitchat",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for how are you doing today?]",
+      "memory_injected": false,
+      "llm_call_count": 1
+    }
+  },
+  {
+    "id": "GREET-06",
+    "type": "turn",
+    "prompt": "who created you?",
+    "source": "text",
+    "category": "04_greetings_and_chitchat",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "STANDARD",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for who created you?]",
+      "memory_injected": false,
+      "llm_call_count": 2
+    }
+  },
+  {
+    "id": "GREET-07",
+    "type": "turn",
+    "prompt": "what can you do?",
+    "source": "text",
+    "category": "04_greetings_and_chitchat",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for what can you do?]",
+      "memory_injected": false,
+      "llm_call_count": 1
+    }
+  },
+  {
+    "id": "GREET-08",
+    "type": "turn",
+    "prompt": "tell me a fun fact",
+    "source": "text",
+    "category": "04_greetings_and_chitchat",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for tell me a fun fact]",
+      "memory_injected": false,
+      "llm_call_count": 1
+    }
+  },
+  {
+    "id": "GREET-09",
+    "type": "turn",
+    "prompt": "thanks for the help",
+    "source": "text",
+    "category": "04_greetings_and_chitchat",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "Anytime.",
+      "memory_injected": false,
+      "llm_call_count": 0,
+      "prompt_sent_to_llm": null
+    }
+  },
+  {
+    "id": "GREET-10",
+    "type": "turn",
+    "prompt": "you are awesome",
+    "source": "text",
+    "category": "04_greetings_and_chitchat",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "STANDARD",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for you are awesome]",
+      "memory_injected": false,
+      "llm_call_count": 2
+    }
+  },
+  {
+    "id": "GREET-11",
+    "type": "turn",
+    "prompt": "hello there",
+    "source": "text",
+    "category": "04_greetings_and_chitchat",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for hello there]",
+      "memory_injected": false,
+      "llm_call_count": 1
+    }
+  },
+  {
+    "id": "GREET-12",
+    "type": "turn",
+    "prompt": "good evening",
+    "source": "text",
+    "category": "04_greetings_and_chitchat",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for good evening]",
+      "memory_injected": false,
+      "llm_call_count": 1
+    }
+  },
+  {
+    "id": "GREET-13",
+    "type": "turn",
+    "prompt": "are you awake?",
+    "source": "text",
+    "category": "04_greetings_and_chitchat",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "STANDARD",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for are you awake?]",
+      "memory_injected": false,
+      "llm_call_count": 2
+    }
+  },
+  {
+    "id": "GREET-14",
+    "type": "turn",
+    "prompt": "I feel overwhelmed with work",
+    "source": "text",
+    "category": "04_greetings_and_chitchat",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "STANDARD",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for I feel overwhelmed with work]",
+      "memory_injected": false,
+      "llm_call_count": 2
+    }
+  },
+  {
+    "id": "GREET-15",
+    "type": "turn",
+    "prompt": "I finally passed all tests",
+    "source": "text",
+    "category": "04_greetings_and_chitchat",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "STANDARD",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for I finally passed all tests]",
+      "memory_injected": false,
+      "llm_call_count": 2
+    }
+  },
+  {
+    "id": "GREET-16",
+    "type": "turn",
+    "prompt": "do you like Python?",
+    "source": "text",
+    "category": "04_greetings_and_chitchat",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "STANDARD",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for do you like Python?]",
+      "memory_injected": false,
+      "llm_call_count": 2
+    }
+  },
+  {
+    "id": "GREET-17",
+    "type": "turn",
+    "prompt": "tell me a computer joke",
+    "source": "text",
+    "category": "04_greetings_and_chitchat",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for tell me a computer joke]",
+      "memory_injected": false,
+      "llm_call_count": 1
+    }
+  },
+  {
+    "id": "GREET-18",
+    "type": "turn",
+    "prompt": "nice to meet you",
+    "source": "text",
+    "category": "04_greetings_and_chitchat",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "STANDARD",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for nice to meet you]",
+      "memory_injected": false,
+      "llm_call_count": 2
+    }
+  },
+  {
+    "id": "GREET-19",
+    "type": "turn",
+    "prompt": "what is your favorite programming language?",
+    "source": "text",
+    "category": "04_greetings_and_chitchat",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "[MOCK_LLM_ANSWER for what is your favorite programm]",
+      "memory_injected": false,
+      "llm_call_count": 1
+    }
+  },
+  {
+    "id": "GREET-20",
+    "type": "turn",
+    "prompt": "good night",
+    "source": "text",
+    "category": "04_greetings_and_chitchat",
+    "expected": {
+      "intent": "GENERAL_CHAT",
+      "execution_path": "FAST",
+      "tool_called": null,
+      "reply_normalized": "Standing by.",
+      "memory_injected": false,
+      "llm_call_count": 0,
+      "prompt_sent_to_llm": null
+    }
+  }
+]
