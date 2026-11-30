@@ -8,10 +8,11 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 try:
-    from app.memory import unified_memory
+    from app.memory import unified_memory, validate_history_limit
     from app.memory.unified_memory import MemoryCategory, SUBCATEGORY_MAP
 except ImportError:
     import unified_memory
+    from memory import validate_history_limit
     from unified_memory import MemoryCategory, SUBCATEGORY_MAP
 
 router = APIRouter(tags=["memory"])
@@ -40,13 +41,17 @@ async def get_unified_memories(
     limit: int = 20,
 ):
     """Retrieve memories weighted by relevance, recency, and confidence with user/session isolation."""
+    try:
+        safe_limit = validate_history_limit(limit, default=20, min_limit=1, max_limit=100)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
     memories = unified_memory.search_memories(
         query=query,
         category=category,
         subcategory=subcategory,
         user_id=user_id,
         session_id=session_id,
-        limit=limit,
+        limit=safe_limit,
     )
     return {"memories": [m.to_dict() for m in memories]}
 
@@ -59,11 +64,15 @@ async def get_unified_memory_context(
     max_tokens: int = 500,
 ):
     """Inspect centralized memory-context assembly and telemetry for a given query."""
+    try:
+        safe_max_tokens = max(50, min(int(max_tokens or 500), 2000))
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=400, detail="max_tokens must be an integer between 50 and 2000")
     result = unified_memory.assemble_context(
         query=query,
         session_id=session_id,
         user_id=user_id,
-        max_tokens=max_tokens,
+        max_tokens=safe_max_tokens,
     )
     res_dict = result.to_dict()
     res_dict["text"] = result.text

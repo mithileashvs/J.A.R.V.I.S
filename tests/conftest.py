@@ -110,16 +110,29 @@ def setup_test_auth_and_loopback(monkeypatch):
                     return False
         return True
 
+    def _test_host_validator(host: str) -> bool:
+        if not host:
+            return False
+        clean = host.strip().lower()
+        if clean.startswith("["):
+            end_bracket = clean.find("]")
+            host_part = clean[:end_bracket + 1] if end_bracket != -1 else clean
+        else:
+            host_part = clean.split(":", 1)[0]
+        return host_part in ("localhost", "127.0.0.1", "::1", "[::1]", "testserver")
+
     try:
-        from app.core.network_security import set_loopback_validator
+        from app.core.network_security import set_loopback_validator, set_host_validator
         set_loopback_validator(_test_loopback_validator)
+        set_host_validator(_test_host_validator)
     except ImportError:
         pass
     monkeypatch.setenv("JARVIS_REQUIRE_AUTH_ALWAYS", "false")
     yield
     try:
-        from app.core.network_security import set_loopback_validator
+        from app.core.network_security import set_loopback_validator, set_host_validator
         set_loopback_validator(None)
+        set_host_validator(None)
     except ImportError:
         pass
 

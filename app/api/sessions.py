@@ -17,6 +17,7 @@ try:
         export_session_markdown,
         clear_session_history,
         log_event,
+        validate_history_limit,
     )
 except ImportError:
     from memory import (
@@ -27,6 +28,7 @@ except ImportError:
         export_session_markdown,
         clear_session_history,
         log_event,
+        validate_history_limit,
     )
 
 try:
@@ -43,10 +45,14 @@ class ClearRequest(BaseModel):
 
 @router.get("/history")
 async def history(session_id: Optional[str] = None, limit: int = 50):
+    try:
+        safe_limit = validate_history_limit(limit, default=50, min_limit=1, max_limit=100)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
     if session_id:
-        messages = get_history(session_id, limit=limit)
+        messages = get_history(session_id, limit=safe_limit)
     else:
-        messages = get_all_history(limit=limit)
+        messages = get_all_history(limit=safe_limit)
     return {"messages": messages, "count": len(messages)}
 
 
@@ -61,7 +67,11 @@ async def sessions_previous(exclude_session_id: Optional[str] = None, limit: int
     conversations tables — no new storage. `exclude_session_id` is the
     frontend's own live sessionId, so the CURRENT conversation (already
     shown in the right-side Chats panel) never appears twice."""
-    return {"sessions": list_previous_sessions(exclude_session_id=exclude_session_id, limit=limit)}
+    try:
+        safe_limit = validate_history_limit(limit, default=50, min_limit=1, max_limit=100)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return {"sessions": list_previous_sessions(exclude_session_id=exclude_session_id, limit=safe_limit)}
 
 
 @router.get("/sessions/{session_id}/export")
@@ -98,9 +108,12 @@ async def clear_history(request: ClearRequest):
     """Deletes the named session's own stored messages (a real,
     permanent clear for that conversation) and nothing else.
     """
-    clear_session_history(request.session_id)
-    log_event("clear", f"History cleared for session {request.session_id}")
+    clean_sess = request.session_id.strip()
+    if not clean_sess:
+        raise HTTPException(status_code=400, detail="session_id cannot be empty")
+    clear_session_history(clean_sess)
+    log_event("clear", f"History cleared for session {clean_sess}")
     return {
         "status": "cleared",
-        "session_id": request.session_id,
+        "session_id": clean_sess,
     }

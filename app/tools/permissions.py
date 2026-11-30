@@ -58,6 +58,7 @@ class PendingConfirmation:
     expires_at: Optional[datetime] = None
     resolved: bool = False
     approved: Optional[bool] = None
+    consumed: bool = False
 
 
 class PermissionManager:
@@ -75,6 +76,50 @@ class PermissionManager:
     def compute_fingerprint(tool_name: str, args: dict) -> str:
         payload = f"{tool_name}:{json.dumps(args, sort_keys=True, default=str)}"
         return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+    def request_confirmation_sync(
+        self,
+        tool_name: str,
+        args: dict,
+        reason: str,
+        session_id: str = "",
+        principal_id: str = "",
+        canonical_target: str = "",
+        max_age_seconds: float = 60.0,
+    ) -> PendingConfirmation:
+        """
+        Synchronously creates a pending confirmation record bound to an exact operation,
+        principal identity, short expiration, and cryptographically secure UUID.
+        Does not invoke async broadcast.
+        """
+        fingerprint = self.compute_fingerprint(tool_name, args)
+        now = datetime.now(timezone.utc).replace(tzinfo=None)
+        expires_at = now + timedelta(seconds=max_age_seconds)
+
+        with self._lock:
+            # Deduplicate strictly within the SAME session and principal
+            for existing in self._pending.values():
+                if not existing.resolved and existing.fingerprint == fingerprint:
+                    if existing.session_id == session_id and existing.principal_id == principal_id:
+                        logger.info(f"[permissions] Reusing existing pending confirmation {existing.id} for {tool_name}")
+                        return existing
+
+            confirmation = PendingConfirmation(
+                id=str(uuid.uuid4()),
+                tool_name=tool_name,
+                args=args,
+                reason=reason,
+                session_id=session_id,
+                principal_id=principal_id,
+                canonical_target=canonical_target,
+                fingerprint=fingerprint,
+                created_at=now,
+                expires_at=expires_at,
+            )
+            self._pending[confirmation.id] = confirmation
+
+        logger.info(f"[permissions] Sync confirmation requested: {tool_name} ({confirmation.id}) for principal '{principal_id}'")
+        return confirmation
 
     async def request_confirmation(
         self,
@@ -245,6 +290,65 @@ class PermissionManager:
                 f"[permissions] Confirmation {confirmation_id} resolved: "
                 f"{'APPROVED' if approved else 'DENIED'}"
             )
+            return confirmation
+
+    def consume_approved_confirmation(
+        self,
+        confirmation_id: str,
+        expected_tool: Optional[str] = None,
+        expected_args: Optional[dict] = None,
+        principal_id: Optional[str] = None,
+    ) -> PendingConfirmation:
+        """
+        Consumes an explicitly approved confirmation for execution (JAR-046).
+        Guarantees single-use execution, rejection of unapproved or denied tokens,
+        expiration enforcement, and strict principal/tool/args binding.
+        """
+        with self._lock:
+            confirmation = self._pending.get(confirmation_id)
+            if confirmation is None:
+                raise PermissionError(f"Confirmation '{confirmation_id}' not found.")
+
+            # Check if token was ever approved
+            if not confirmation.resolved:
+                raise PermissionError(f"Confirmation '{confirmation_id}' is pending user approval and has not been approved.")
+
+            if not confirmation.approved:
+                raise PermissionError(f"Confirmation '{confirmation_id}' was denied or rejected.")
+
+            # Check if already consumed (single-use / replay prevention)
+            if confirmation.consumed:
+                raise PermissionError(f"Confirmation '{confirmation_id}' has already been consumed (replay rejected).")
+
+            # Check expiration
+            now = datetime.now(timezone.utc).replace(tzinfo=None)
+            if confirmation.expires_at and now > confirmation.expires_at:
+                raise PermissionError(f"Confirmation '{confirmation_id}' has expired.")
+
+            # Check principal binding
+            if confirmation.principal_id:
+                if not principal_id or confirmation.principal_id != principal_id:
+                    raise PermissionError(
+                        f"Confirmation principal mismatch: token bound to '{confirmation.principal_id}', "
+                        f"caller is '{principal_id}'."
+                    )
+
+            # Check tool binding
+            if expected_tool is not None and confirmation.tool_name != expected_tool:
+                raise PermissionError(
+                    f"Confirmation tool mismatch: expected '{expected_tool}', "
+                    f"found '{confirmation.tool_name}'."
+                )
+
+            # Check argument binding
+            if expected_args is not None:
+                exp_fp = self.compute_fingerprint(confirmation.tool_name, expected_args)
+                if confirmation.fingerprint and confirmation.fingerprint != exp_fp:
+                    raise PermissionError("Confirmation arguments fingerprint mismatch.")
+
+            # Mark atomically consumed
+            confirmation.consumed = True
+            logger.info(f"[permissions] Confirmation {confirmation_id} consumed for execution of {confirmation.tool_name}")
             return confirmation
 
     def get_pending(self, confirmation_id: str) -> Optional[PendingConfirmation]:

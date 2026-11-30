@@ -6,6 +6,7 @@ in-memory session attachment caching. Extracted from app/pipeline.py as part of
 the Block B architecture refactor.
 """
 
+import os
 import re
 import time
 import base64
@@ -18,58 +19,178 @@ import pytz
 
 logger = logging.getLogger("jarvis-turn-helpers")
 
-# ── Attachment Caching ────────────────────────────────────────────────────────
-ATTACHMENT_TTL_SECONDS = 30 * 60  # 30 minutes
-MAX_SESSIONS_IN_ATTACHMENT_CACHE = 200
+# ── Attachment Caching (JAR-018: Bounded Attachment Cache & Worker Protection) ─────
+ATTACHMENT_TTL_SECONDS = int(os.getenv("ATTACHMENT_TTL_SECONDS", str(30 * 60)))  # 30 minutes
+MAX_SESSIONS_IN_ATTACHMENT_CACHE = int(os.getenv("MAX_SESSIONS_IN_ATTACHMENT_CACHE", "200"))
+MAX_DOCS_PER_SESSION = int(os.getenv("MAX_DOCS_PER_SESSION", "5"))
+MAX_SESSION_ATTACHMENT_BYTES = int(os.getenv("MAX_SESSION_ATTACHMENT_BYTES", str(25 * 1024 * 1024)))  # 25 MB
+MAX_GLOBAL_CACHE_BYTES = int(os.getenv("MAX_GLOBAL_CACHE_BYTES", str(100 * 1024 * 1024)))          # 100 MB
+
 _session_attachments: dict[str, dict] = {}
+_active_attachment_workers: dict[str, int] = {}  # session_id -> active worker count
 _attachments_lock = threading.Lock()
 
 
+def acquire_attachment_worker(session_id: str) -> None:
+    """Register an active worker using attachments in this session so they are not evicted (JAR-018)."""
+    with _attachments_lock:
+        _active_attachment_workers[session_id] = _active_attachment_workers.get(session_id, 0) + 1
+
+
+def release_attachment_worker(session_id: str) -> None:
+    """Release worker reference after processing completes."""
+    with _attachments_lock:
+        curr = _active_attachment_workers.get(session_id, 0)
+        if curr <= 1:
+            _active_attachment_workers.pop(session_id, None)
+        else:
+            _active_attachment_workers[session_id] = curr - 1
+
+
+def _estimate_entry_bytes(entry: Any) -> int:
+    """Approximate memory footprint of a cached attachment entry."""
+    if not isinstance(entry, dict):
+        return 0
+    size = 0
+    b64 = entry.get("base64_data")
+    if isinstance(b64, str):
+        size += len(b64)
+    txt = entry.get("text")
+    if isinstance(txt, str):
+        size += len(txt)
+    return size or 1024
+
+
+def _calculate_session_bytes(bucket: dict) -> int:
+    """Sum total bytes across all attachments in a session bucket."""
+    total = 0
+    for k, v in bucket.items():
+        if isinstance(v, dict):
+            total += _estimate_entry_bytes(v)
+        elif isinstance(v, list):
+            for it in v:
+                total += _estimate_entry_bytes(it)
+    return total
+
+
 def _prune_expired_attachments_unlocked() -> None:
-    """Enforce bounded memory usage: evict expired attachments and cap max sessions."""
+    """
+    Enforce bounded memory usage: evict expired attachments and cap max sessions and global bytes.
+    Never evicts sessions with active worker references (JAR-018).
+    """
     now = time.time()
     expired_sessions = []
+    total_bytes = 0
+
     for sid, bucket in list(_session_attachments.items()):
+        # Check active worker reference
+        has_active_worker = _active_attachment_workers.get(sid, 0) > 0
+
         valid = False
-        for item in bucket.values():
-            if isinstance(item, dict) and (now - item.get("stored_at", 0) <= ATTACHMENT_TTL_SECONDS):
-                valid = True
-                break
-            elif isinstance(item, list) and any(now - d.get("stored_at", 0) <= ATTACHMENT_TTL_SECONDS for d in item if isinstance(d, dict)):
-                valid = True
-                break
-        if not valid:
+        for k, item in list(bucket.items()):
+            if isinstance(item, dict):
+                is_fresh = (now - item.get("stored_at", 0) <= ATTACHMENT_TTL_SECONDS) or has_active_worker
+                if is_fresh:
+                    valid = True
+                else:
+                    bucket.pop(k, None)
+            elif isinstance(item, list):
+                active_list = [
+                    d for d in item
+                    if isinstance(d, dict) and ((now - d.get("stored_at", 0) <= ATTACHMENT_TTL_SECONDS) or has_active_worker)
+                ]
+                bucket[k] = active_list
+                if active_list:
+                    valid = True
+
+        if not valid and not has_active_worker:
             expired_sessions.append(sid)
+        else:
+            total_bytes += _calculate_session_bytes(bucket)
+
+    to_delete_disk = list(expired_sessions)
     for sid in expired_sessions:
         _session_attachments.pop(sid, None)
 
-    if len(_session_attachments) > MAX_SESSIONS_IN_ATTACHMENT_CACHE:
-        excess = len(_session_attachments) - MAX_SESSIONS_IN_ATTACHMENT_CACHE
-        for sid in list(_session_attachments.keys())[:excess]:
-            _session_attachments.pop(sid, None)
+    # If exceeding max sessions or global bytes, evict oldest idle sessions first
+    if len(_session_attachments) > MAX_SESSIONS_IN_ATTACHMENT_CACHE or total_bytes > MAX_GLOBAL_CACHE_BYTES:
+        # Sort sessions by oldest stored_at, prioritizing sessions without active workers
+        idle_sessions = [
+            sid for sid in _session_attachments
+            if _active_attachment_workers.get(sid, 0) == 0
+        ]
+        idle_sessions.sort(
+            key=lambda sid: min(
+                (v.get("stored_at", now) if isinstance(v, dict) else now)
+                for v in _session_attachments[sid].values()
+            ) if _session_attachments[sid] else 0
+        )
+        for sid in idle_sessions:
+            if len(_session_attachments) <= MAX_SESSIONS_IN_ATTACHMENT_CACHE and total_bytes <= MAX_GLOBAL_CACHE_BYTES:
+                break
+            removed = _session_attachments.pop(sid, None)
+            if removed:
+                total_bytes -= _calculate_session_bytes(removed)
+                to_delete_disk.append(sid)
+
+    # Synchronous backing disk cleanup for evicted sessions (JAR-017, JAR-043)
+    if to_delete_disk:
+        try:
+            from app.memory import document_store
+            for sid in to_delete_disk:
+                document_store.delete_session_attachments(sid)
+                document_store.delete_session_documents(sid)
+        except Exception as e:
+            logger.warning(f"[turn_helpers] Failed disk cleanup for evicted sessions: {e}")
 
 
 def _remember_attachment(session_id: str, kind: str, filename: str, **fields) -> None:
-    """kind is 'image' or 'document'. fields holds kind-specific data
-    (image: base64_data, media_type; document: text, analysis_text, classification, chunks, telemetry)."""
+    """
+    kind is 'image' or 'document'. fields holds kind-specific data.
+    Enforces per-session limits, global cache quotas, and write-through persistence.
+    """
+    entry_size = len(fields.get("base64_data", "")) + len(fields.get("text", ""))
+    if entry_size > MAX_SESSION_ATTACHMENT_BYTES:
+        logger.warning(f"[turn_helpers] Attachment '{filename}' exceeds session limit of {MAX_SESSION_ATTACHMENT_BYTES} bytes.")
+
+    old_image_file = None
     with _attachments_lock:
         _prune_expired_attachments_unlocked()
         bucket = _session_attachments.setdefault(session_id, {})
+
+        # If replacing an existing image in the session, record old file for safe disk removal (JAR-017)
+        if kind == "image" and "image" in bucket:
+            old_entry = bucket["image"]
+            if isinstance(old_entry, dict) and old_entry.get("path"):
+                old_image_file = old_entry["path"]
+
         entry = {
             "filename": filename,
             "stored_at": time.time(),
             **fields,
         }
         bucket[kind] = entry
+
         if kind == "document":
-            # Multi-document cache (Requirement 3.7): maintain bounded list of up to 5 active documents
             now = time.time()
             docs = bucket.setdefault("documents", [])
             docs = [d for d in docs if d.get("filename") != filename and (now - d.get("stored_at", 0) <= ATTACHMENT_TTL_SECONDS)]
             docs.append(entry)
-            if len(docs) > 5:
-                docs = docs[-5:]
+            # Enforce max documents per session
+            if len(docs) > MAX_DOCS_PER_SESSION:
+                docs = docs[-MAX_DOCS_PER_SESSION:]
+            # Enforce session byte cap: evict oldest document if needed
+            while len(docs) > 1 and _calculate_session_bytes(bucket) > MAX_SESSION_ATTACHMENT_BYTES:
+                docs.pop(0)
             bucket["documents"] = docs
+
+    # Clean up replaced old image file from disk to prevent unneeded image persistence (JAR-017, JAR-043)
+    if old_image_file:
+        try:
+            from app.memory import document_store
+            document_store.cleanup_attachment_file(old_image_file)
+        except Exception:
+            pass
 
     # Write-through persistence (Phase 4 Task 2)
     try:
@@ -88,9 +209,56 @@ def _remember_attachment(session_id: str, kind: str, filename: str, **fields) ->
             b64_data = fields.get("base64_data")
             if b64_data:
                 img_bytes = base64.b64decode(b64_data)
-                document_store.save_attachment_file(session_id, filename, img_bytes, kind="image")
+                img_path = document_store.save_attachment_file(session_id, filename, img_bytes, kind="image")
+                entry["path"] = img_path
     except Exception as e:
         logger.warning(f"[turn_helpers] Failed to persist attachment to document_store: {e}")
+
+
+def clear_session_attachment_cache(session_id: str) -> None:
+    """Purge in-memory attachment cache and clean up backing disk files for the session (JAR-016, JAR-017)."""
+    with _attachments_lock:
+        _session_attachments.pop(session_id, None)
+        _active_attachment_workers.pop(session_id, None)
+    try:
+        from app.memory import document_store
+        document_store.delete_session_attachments(session_id)
+        document_store.delete_session_documents(session_id)
+    except Exception as e:
+        logger.warning(f"[turn_helpers] Failed to clean up disk attachments for session {session_id}: {e}")
+
+
+def clear_all_attachment_caches() -> None:
+    """Purge all in-memory attachment caches across all sessions."""
+    with _attachments_lock:
+        sessions = list(_session_attachments.keys())
+        _session_attachments.clear()
+        _active_attachment_workers.clear()
+    try:
+        from app.memory import document_store
+        for s in sessions:
+            document_store.delete_session_attachments(s)
+            document_store.delete_session_documents(s)
+    except Exception as e:
+        logger.warning(f"[turn_helpers] Failed to clean up all disk attachments: {e}")
+
+
+def is_session_context_private(session_id: str) -> bool:
+    """Returns True if the session contains unexpired private attachments or documents (fail-closed)."""
+    with _attachments_lock:
+        bucket = _session_attachments.get(session_id)
+        if not bucket:
+            return False
+        # If an active image attachment exists, it is private by default
+        if "image" in bucket:
+            return True
+        # If documents exist, check their privacy classification
+        for doc in bucket.get("documents", []):
+            if isinstance(doc, dict):
+                if doc.get("privacy", "private").lower() != "public":
+                    return True
+        return False
+
 
 
 def _attachment_replacement_note(session_id: str, kind: str, new_filename: str) -> str:

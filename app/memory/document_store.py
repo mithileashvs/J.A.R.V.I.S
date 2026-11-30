@@ -8,6 +8,7 @@ Manages persistent SQLite storage and filesystem caching for:
 """
 
 import base64
+import hashlib
 import logging
 import os
 import re
@@ -34,6 +35,17 @@ def get_attachments_dir() -> str:
     d = os.getenv("JARVIS_ATTACHMENTS_DIR", DEFAULT_ATTACHMENTS_BASE)
     os.makedirs(d, exist_ok=True)
     return d
+
+
+def get_session_dir_name(session_id: str) -> str:
+    """
+    Generate a collision-resistant deterministic session directory name (JAR-020).
+    Appends a truncated SHA256 hash to prevent collisions between sanitized names
+    (e.g., 'sess:1' vs 'sess/1').
+    """
+    clean = re.sub(r"[^\w\-]", "_", session_id)[:32]
+    h = hashlib.sha256(session_id.encode("utf-8")).hexdigest()[:8]
+    return f"{clean}_{h}"
 
 
 def init_document_store_db(conn: Optional[sqlite3.Connection] = None) -> None:
@@ -153,9 +165,10 @@ def prune_attachment_storage(max_total_bytes: int = MAX_TOTAL_BYTES) -> None:
 
 def save_attachment_file(session_id: str, filename: str, contents: bytes, kind: str = "image") -> str:
     """
-    Saves attachment bytes to disk under data/attachments/<session>/,
-    enforces 25MB file limit and 100MB total directory quota, and records metadata in DB.
-    Returns relative/absolute path to stored file.
+    Saves attachment bytes to disk under data/attachments/<session_dir>/,
+    enforces 25MB file limit and 100MB total directory quota, uses collision-resistant
+    naming (JAR-020), and records metadata in DB.
+    Returns absolute path to stored file.
     """
     if len(contents) > MAX_FILE_BYTES:
         raise ValueError(f"Attachment exceeds maximum allowed size of {MAX_FILE_BYTES} bytes.")
@@ -163,22 +176,41 @@ def save_attachment_file(session_id: str, filename: str, contents: bytes, kind: 
     prune_attachment_storage(MAX_TOTAL_BYTES - len(contents))
 
     base_dir = get_attachments_dir()
-    clean_session = re.sub(r"[^\w\-]", "_", session_id)
-    session_dir = os.path.join(base_dir, clean_session)
+    session_dir_name = get_session_dir_name(session_id)
+    session_dir = os.path.join(base_dir, session_dir_name)
     os.makedirs(session_dir, exist_ok=True)
 
+    att_id = str(uuid.uuid4())
     clean_name = os.path.basename(filename.replace("\\", "/"))
     clean_name = re.sub(r"[^\w\.\-\s]", "_", clean_name) or f"attachment_{int(time.time())}"
-    file_path = os.path.join(session_dir, clean_name)
+    # Complete 128-bit collision-resistant unique filename (JAR-020, JAR-043)
+    stored_name = f"{att_id}_{clean_name}"
+    file_path = os.path.join(session_dir, stored_name)
 
-    with open(file_path, "wb") as f:
-        f.write(contents)
+    # Path confinement verification
+    real_path = os.path.realpath(file_path)
+    real_session_dir = os.path.realpath(session_dir)
+    if not real_path.startswith(real_session_dir + os.sep):
+        raise PermissionError(f"Path traversal detected: {file_path!r} outside {session_dir!r}")
+
+    # Atomic collision-safe file write via temporary file
+    temp_path = f"{file_path}.tmp_{uuid.uuid4().hex[:8]}"
+    try:
+        with open(temp_path, "wb") as f:
+            f.write(contents)
+        os.replace(temp_path, file_path)
+    except Exception as e:
+        if os.path.exists(temp_path):
+            try:
+                os.remove(temp_path)
+            except OSError:
+                pass
+        raise e
 
     # Record in database
     conn = get_connection()
     init_document_store_db(conn)
     cursor = conn.cursor()
-    att_id = str(uuid.uuid4())
     now_iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
 
     cursor.execute("""
@@ -437,3 +469,127 @@ def search_document_chunks_fts(
 
     conn.close()
     return chunks
+
+
+def delete_document(doc_id: str) -> bool:
+    """Delete a document and all its chunks from SQLite atomically (JAR-016)."""
+    conn = get_connection()
+    init_document_store_db(conn)
+    cursor = conn.cursor()
+    try:
+        cursor.execute("BEGIN IMMEDIATE")
+        cursor.execute("DELETE FROM document_chunks WHERE doc_id = ?", (doc_id,))
+        cursor.execute("DELETE FROM documents WHERE id = ?", (doc_id,))
+        deleted = cursor.rowcount > 0
+        conn.commit()
+        return deleted
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def delete_session_documents(session_id: str) -> int:
+    """Delete all documents and chunks associated with a session atomically (JAR-016)."""
+    conn = get_connection()
+    init_document_store_db(conn)
+    cursor = conn.cursor()
+    try:
+        cursor.execute("BEGIN IMMEDIATE")
+        cursor.execute("SELECT id FROM documents WHERE session_id = ?", (session_id,))
+        doc_ids = [r["id"] for r in cursor.fetchall()]
+        if doc_ids:
+            placeholders = ",".join("?" for _ in doc_ids)
+            cursor.execute(f"DELETE FROM document_chunks WHERE doc_id IN ({placeholders})", doc_ids)
+            cursor.execute(f"DELETE FROM documents WHERE id IN ({placeholders})", doc_ids)
+        count = len(doc_ids)
+        conn.commit()
+        return count
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def is_safe_attachment_path(file_path: str) -> bool:
+    """Validate that file_path resolves strictly within the authorized ATTACHMENTS_DIR."""
+    if not file_path or not isinstance(file_path, str):
+        return False
+    try:
+        base_dir = os.path.realpath(get_attachments_dir())
+        resolved = os.path.realpath(file_path)
+        return resolved.startswith(base_dir + os.sep) and not os.path.isdir(resolved)
+    except Exception:
+        return False
+
+
+def delete_attachment(attachment_id: str) -> bool:
+    """Delete an attachment record and remove its file from disk (JAR-016, JAR-017)."""
+    conn = get_connection()
+    init_document_store_db(conn)
+    cursor = conn.cursor()
+    cursor.execute("SELECT path FROM attachments WHERE id = ?", (attachment_id,))
+    row = cursor.fetchone()
+    file_path = row["path"] if row else None
+
+    cursor.execute("DELETE FROM attachments WHERE id = ?", (attachment_id,))
+    deleted = cursor.rowcount > 0
+    conn.commit()
+    conn.close()
+
+    # Coordinated filesystem removal: only unlink after database commit succeeds
+    if deleted and file_path and is_safe_attachment_path(file_path):
+        cleanup_attachment_file(file_path)
+    return deleted
+
+
+def delete_session_attachments(session_id: str) -> int:
+    """Delete all attachments for a session from DB and remove associated disk files (JAR-016, JAR-017)."""
+    conn = get_connection()
+    init_document_store_db(conn)
+    cursor = conn.cursor()
+    cursor.execute("SELECT path FROM attachments WHERE session_id = ?", (session_id,))
+    rows = cursor.fetchall()
+    safe_paths = [r["path"] for r in rows if r["path"] and is_safe_attachment_path(r["path"])]
+
+    cursor.execute("DELETE FROM attachments WHERE session_id = ?", (session_id,))
+    count = cursor.rowcount
+    conn.commit()
+    conn.close()
+
+    # Coordinated filesystem removal: only unlink after database commit succeeds
+    for p in safe_paths:
+        cleanup_attachment_file(p)
+
+    # Clean up session directory if empty
+    try:
+        base_dir = get_attachments_dir()
+        s_dir = os.path.join(base_dir, get_session_dir_name(session_id))
+        if os.path.exists(s_dir) and not os.listdir(s_dir):
+            os.rmdir(s_dir)
+        # Also clean legacy unhashed dir if empty
+        clean_legacy = re.sub(r"[^\w\-]", "_", session_id)
+        s_legacy = os.path.join(base_dir, clean_legacy)
+        if os.path.exists(s_legacy) and not os.listdir(s_legacy):
+            os.rmdir(s_legacy)
+    except OSError:
+        pass
+
+    return count
+
+
+def cleanup_attachment_file(file_path: str) -> bool:
+    """Safely remove a temporary attachment file from disk within authorized boundaries."""
+    if not file_path or not is_safe_attachment_path(file_path):
+        return False
+    try:
+        if os.path.exists(file_path):
+            os.remove(file_path)
+            return True
+        return True
+    except OSError as e:
+        logger.warning(f"[document_store] Could not remove attachment file {file_path}: {e}")
+        return False
+

@@ -44,7 +44,9 @@ def test_verified_loopback_hosts():
     assert _is_loopback_connection("127.0.0.1", "") is True
     assert _is_loopback_connection("::1", "") is True
     assert _is_loopback_connection("localhost", "") is True
-    assert _is_loopback_connection("testserver", "") is True
+    # JAR-047: Test-specific hosts must NEVER be trusted as loopback in production
+    assert _is_loopback_connection("testserver", "") is False
+    assert _is_loopback_connection("testclient", "") is False
 
 
 def test_remote_client_not_loopback():

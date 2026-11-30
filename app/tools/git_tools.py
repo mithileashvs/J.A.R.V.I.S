@@ -331,14 +331,17 @@ async def git_log(cwd: Optional[str] = None, limit: int = 10) -> dict:
     if resolved is None:
         return {"available": False, "reason": _no_project_context_reason()}
     limit = max(1, min(limit, _MAX_LOG_ENTRIES))
-    ok, out, err = await _run_git(["log", f"-{limit}", "--pretty=format:%h|%an|%ar|%s"], resolved)
+    ok, out, err = await _run_git(["log", f"-{limit}", "--pretty=format:%h@@@%an@@@%ar@@@%s"], resolved)
     if not ok:
         return {"available": False, "reason": err}
     if not out.strip():
         return {"available": True, "commits": []}
     commits = []
     for line in out.strip().splitlines():
-        parts = line.split("|", 3)
+        if "@@@" in line:
+            parts = line.split("@@@", 3)
+        else:
+            parts = line.split("|", 3)
         if len(parts) == 4:
             commits.append({"hash": parts[0], "author": parts[1], "when": parts[2], "message": parts[3]})
     return {"available": True, "commits": commits}

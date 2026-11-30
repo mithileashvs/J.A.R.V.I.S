@@ -203,6 +203,15 @@ def _ask_ollama_impl(
             **budget_meta,
         })
 
+    # Determine trusted local-only / privacy status (JAR-042 trusted policy gate)
+    # Fail closed: if memory context contains text or items, it is local-only unless explicitly marked not private
+    if memory_context is not None and (bool(getattr(memory_context, "text", "")) or bool(getattr(memory_context, "items", []))):
+        is_mem_private = getattr(memory_context, "is_private", None)
+        # True or unclassified (None / unknown) fails closed to local_only=True
+        is_local_only = True if is_mem_private is not False else False
+    else:
+        is_local_only = False
+
     # Delegate to central robust response generation with thinking suppression and fallback
     from app.ai.llm_orchestrator import call_llm_with_fallback
     reply = call_llm_with_fallback(
@@ -210,6 +219,7 @@ def _ask_ollama_impl(
         model=model or TEXT_MODEL,
         temperature=0.7,
         num_predict=max_tokens,
+        local_only=is_local_only,
     )
     if hasattr(reply, "meta") and isinstance(reply.meta, dict):
         reply.meta.update(budget_meta)
@@ -778,7 +788,7 @@ async def _check_turn_pending_confirmations(
         if _lower_msg in ("confirm forget", "confirm", "yes", "yes, delete them", "yes delete them", "delete them", "yes please", "delete"):
             _mem_ids = _pending_forget.get("ids", [])
             _topic = _pending_forget.get("topic", "")
-            _del_count = unified_memory.delete_memories_by_ids(_mem_ids)
+            _del_count = unified_memory.delete_memories_by_ids(_mem_ids, user_id=user_id)
             session_context.clear_pending_forget(session_id)
             reply = f"Done. Deleted {_del_count} memor{'y' if _del_count == 1 else 'ies'} about '{_topic}'."
             return await _broadcast_chat_response(reply, request, session_id, timings, trace_id, t_chat_start)

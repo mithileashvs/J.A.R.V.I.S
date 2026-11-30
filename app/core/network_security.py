@@ -34,21 +34,19 @@ except ImportError:
 
 
 _loopback_validator: Optional[Callable[[str, str], bool]] = None
-
-
-
+_host_validator: Optional[Callable[[Optional[str]], bool]] = None
 
 
 def set_loopback_validator(fn: Optional[Callable[[str, str], bool]]) -> None:
-
     """Dependency injection for loopback connection testing without inspecting mock objects."""
-
     global _loopback_validator
-
     _loopback_validator = fn
 
 
-
+def set_host_validator(fn: Optional[Callable[[Optional[str]], bool]]) -> None:
+    """Dependency injection for Host header validation testing."""
+    global _host_validator
+    _host_validator = fn
 
 
 def _is_loopback_connection(client_host: Optional[str], forwarded_for: str = "") -> bool:
@@ -61,7 +59,8 @@ def _is_loopback_connection(client_host: Optional[str], forwarded_for: str = "")
     if not client_host or not client_host.strip():
         return False
 
-    loopback_hosts = ("127.0.0.1", "::1", "localhost", "testserver")
+    # Genuine loopback addresses only (JAR-047: zero test-specific exemptions in production)
+    loopback_hosts = ("127.0.0.1", "::1", "localhost")
     clean_host = client_host.strip().lower()
 
     is_client_loopback = False
@@ -97,37 +96,25 @@ def _is_loopback_connection(client_host: Optional[str], forwarded_for: str = "")
 
 
 def _is_host_allowed(host_header: Optional[str]) -> bool:
-
     """
-
     Validate Host header against allowed loopback, LAN, and configured hosts.
-
     Prevents DNS rebinding and Host header poisoning attacks.
-
     """
+    if _host_validator is not None:
+        return _host_validator(host_header)
 
     if not host_header:
-
         return False
 
     clean = host_header.strip().lower()
-
     if clean.startswith("["):
-
         end_bracket = clean.find("]")
-
         host_part = clean[:end_bracket + 1] if end_bracket != -1 else clean
-
     else:
-
         host_part = clean.split(":", 1)[0]
 
-
-
-    # Standard loopback hosts
-
-    if host_part in ("localhost", "127.0.0.1", "::1", "[::1]", "testserver"):
-
+    # Standard loopback hosts (JAR-047: zero test-specific exemptions in production)
+    if host_part in ("localhost", "127.0.0.1", "::1", "[::1]"):
         return True
 
 

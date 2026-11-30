@@ -23,12 +23,31 @@ def setup_test_db(tmp_path, monkeypatch):
     init_db()
 
 
-def _receive_chat_frame(ws):
-    """Receive next streaming frame, skipping broadcast message echoes and telemetry."""
-    while True:
-        frame = ws.receive_json()
-        if frame.get("type") in ("chat_stream_start", "chat_token", "chat_stream_end", "chat_stream_cancelled"):
+def _receive_chat_frame(ws, max_frames: int = 50, deadline_seconds: float = 5.0):
+    """
+    Receive next streaming frame, skipping broadcast message echoes and telemetry.
+    Fails immediately with clear diagnostic assertions on terminal errors, auth errors,
+    frame exhaustion, or wall-clock execution deadline expiration (JAR-047).
+    """
+    deadline = time.time() + deadline_seconds
+    for _ in range(max_frames):
+        if time.time() > deadline:
+            pytest.fail(f"Streaming frame receive exceeded real execution deadline ({deadline_seconds}s).")
+        try:
+            frame = ws.receive_json()
+        except Exception as e:
+            pytest.fail(f"WebSocket closed or failed to receive frame: {e}")
+
+        ftype = frame.get("type")
+        if ftype in ("chat_stream_start", "chat_token", "chat_stream_end", "chat_stream_cancelled"):
             return frame
+        if ftype in ("chat_error", "auth_error", "error"):
+            pytest.fail(f"Server emitted terminal error frame instead of streaming frame: {frame}")
+        if ftype == "auth_success":
+            continue
+        # Skip broadcast message echoes and telemetry up to max_frames
+
+    pytest.fail(f"Exceeded max_frames ({max_frames}) waiting for streaming frame without receiving stream event.")
 
 
 def test_token_streaming_wire_protocol():

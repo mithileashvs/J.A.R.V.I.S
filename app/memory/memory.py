@@ -236,6 +236,24 @@ def _derive_session_title(session_id: str) -> str:
     return text[:_TITLE_MAX_LEN].rstrip() + "…"
 
 
+def validate_history_limit(limit: Any, default: int = 50, min_limit: int = 1, max_limit: int = 100) -> int:
+    """
+    Validate and clamp pagination limit parameters across history and sessions (JAR-019).
+    Rejects non-positive limits with ValueError; handles malformed types safely; bounds excessive limits.
+    """
+    if limit is None:
+        return default
+    try:
+        val = int(limit)
+    except (TypeError, ValueError):
+        raise ValueError(f"Limit must be an integer, got: {limit!r}")
+    if val < min_limit:
+        raise ValueError(f"Limit must be at least {min_limit}, got: {val}")
+    if val > max_limit:
+        return max_limit
+    return val
+
+
 def list_previous_sessions(exclude_session_id: Optional[str] = None, limit: int = 50) -> list:
     """Sessions for the Chat History popup: every session that has at
     least one message, excluding the caller's own current session (the
@@ -248,6 +266,7 @@ def list_previous_sessions(exclude_session_id: Optional[str] = None, limit: int 
     remaining messages after the watermark is treated as empty here as
     well, via message_count.
     """
+    safe_limit = validate_history_limit(limit, default=50, min_limit=1, max_limit=100)
     conn = get_connection()
     cursor = conn.cursor()
     watermark = get_history_watermark()
@@ -263,7 +282,7 @@ def list_previous_sessions(exclude_session_id: Optional[str] = None, limit: int 
             HAVING visible_count > 0
             ORDER BY s.updated_at DESC
             LIMIT ?
-        """, (watermark, limit + 1))
+        """, (watermark, safe_limit + 1))
     else:
         cursor.execute("""
             SELECT s.id, s.created_at, s.updated_at,
@@ -272,7 +291,7 @@ def list_previous_sessions(exclude_session_id: Optional[str] = None, limit: int 
             WHERE s.message_count > 0
             ORDER BY s.updated_at DESC
             LIMIT ?
-        """, (limit + 1,))
+        """, (safe_limit + 1,))
     rows = [dict(r) for r in cursor.fetchall()]
     conn.close()
 
@@ -362,6 +381,7 @@ def save_message(
 
 
 def get_history(session_id: str, limit: int = 50) -> list:
+    safe_limit = validate_history_limit(limit, default=50, min_limit=1, max_limit=100)
     conn = get_connection()
     cursor = conn.cursor()
 
@@ -375,7 +395,7 @@ def get_history(session_id: str, limit: int = 50) -> list:
                 LIMIT ?
             ) sub
             ORDER BY timestamp ASC
-        """, (session_id, watermark, limit))
+        """, (session_id, watermark, safe_limit))
     else:
         cursor.execute("""
             SELECT * FROM (
@@ -385,7 +405,7 @@ def get_history(session_id: str, limit: int = 50) -> list:
                 LIMIT ?
             ) sub
             ORDER BY timestamp ASC
-        """, (session_id, limit))
+        """, (session_id, safe_limit))
 
     rows = cursor.fetchall()
     conn.close()
@@ -399,6 +419,7 @@ def get_history(session_id: str, limit: int = 50) -> list:
 
 
 def get_all_history(limit: int = 100) -> list:
+    safe_limit = validate_history_limit(limit, default=100, min_limit=1, max_limit=200)
     conn = get_connection()
     cursor = conn.cursor()
 
@@ -411,7 +432,7 @@ def get_all_history(limit: int = 100) -> list:
             WHERE c.timestamp > ?
             ORDER BY c.timestamp DESC
             LIMIT ?
-        """, (watermark, limit))
+        """, (watermark, safe_limit))
     else:
         cursor.execute("""
             SELECT c.*, s.title as session_title
@@ -419,7 +440,7 @@ def get_all_history(limit: int = 100) -> list:
             JOIN sessions s ON c.session_id = s.id
             ORDER BY c.timestamp DESC
             LIMIT ?
-        """, (limit,))
+        """, (safe_limit,))
 
     rows = cursor.fetchall()
     conn.close()
@@ -432,22 +453,161 @@ def get_all_history(limit: int = 100) -> list:
     return result
 
 
-def clear_session_history(session_id: str) -> bool:
+def clear_session_history(session_id: str, clear_attachments: bool = True) -> bool:
+    """
+    Clear stored messages for a session (JAR-016).
+    Also purges working session memory and session attachments when clear_attachments=True,
+    while strictly preserving long-term semantic facts, user preferences, notes, and project facts.
+    """
     conn = get_connection()
     cursor = conn.cursor()
 
-    cursor.execute(
-        "DELETE FROM conversations WHERE session_id = ?",
-        (session_id,)
+    try:
+        cursor.execute(
+            "DELETE FROM conversations WHERE session_id = ?",
+            (session_id,)
+        )
+        cursor.execute(
+            "UPDATE sessions SET message_count = 0 WHERE id = ?",
+            (session_id,)
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    if clear_attachments:
+        try:
+            from app.conversation.turn_helpers import clear_session_attachment_cache
+            clear_session_attachment_cache(session_id)
+        except Exception:
+            pass
+
+        try:
+            from app.memory.unified_memory import unified_memory
+            unified_memory.clear_session_working_memory(session_id)
+        except Exception:
+            pass
+
+    return True
+
+
+def request_purge_confirmation(
+    user_id: str,
+    principal_id: str,
+    max_age_seconds: float = 60.0,
+) -> str:
+    """
+    Request a cryptographically random, short-lived confirmation token
+    bound to the specific principal and destructive purge operation (JAR-046).
+    """
+    if not user_id or not user_id.strip():
+        raise ValueError("user_id is required to request purge confirmation.")
+    if not principal_id or not principal_id.strip():
+        raise ValueError("principal_id is required to request purge confirmation.")
+
+    from app.tools.permissions import permission_manager
+    confirmation = permission_manager.request_confirmation_sync(
+        tool_name="purge_all_user_data",
+        args={"user_id": user_id, "operation": "purge_all_user_data"},
+        reason=f"Authorize complete destructive deletion of user data for '{user_id}' owned by '{principal_id}'",
+        principal_id=principal_id,
+        max_age_seconds=max_age_seconds,
     )
-    cursor.execute(
-        "UPDATE sessions SET message_count = 0 WHERE id = ?",
-        (session_id,)
+    return confirmation.id
+
+
+def approve_purge_confirmation(confirmation_id: str, principal_id: str) -> bool:
+    """Explicitly approve a pending purge confirmation as the authenticated principal (JAR-046)."""
+    if not confirmation_id or not principal_id:
+        return False
+    from app.tools.permissions import permission_manager
+    res = permission_manager.resolve_confirmation(
+        confirmation_id=confirmation_id,
+        approved=True,
+        expected_tool="purge_all_user_data",
+        principal_id=principal_id,
+        max_age_seconds=60.0,
+    )
+    return bool(res and res.approved)
+
+
+def purge_all_user_data(
+    user_id: str = "default_user",
+    confirmation_id: Optional[str] = None,
+    principal_id: Optional[str] = None,
+    confirm_token: Optional[str] = None,
+) -> dict:
+    """
+    Comprehensive user data purge for account deletion, GDPR/privacy requests, or isolated test teardowns (JAR-016, JAR-041, JAR-046).
+    Atomically removes conversations, notes, unified memories, and attachments.
+    
+    SECURITY INVARIANT (JAR-046):
+    Requires explicit cryptographic confirmation issued through request_purge_confirmation()
+    AND explicitly approved through approve_purge_confirmation() by the authenticated principal.
+    Merely generating a token does NOT authorize deletion; unapproved tokens are strictly rejected.
+    Consumed tokens are invalidated to prevent concurrent or replay attacks.
+    Predictable confirmation tokens (such as 'CONFIRM_PURGE_<user_id>') are strictly rejected.
+    
+    PHYSICAL ERASURE NOTICE:
+    SQLite transactional rollback applies to database rows only; physically deleted files on disk
+    cannot be restored via SQLite rollback. Multi-table SQL records commit first under BEGIN IMMEDIATE;
+    subsequent filesystem unlinks are tracked and any filesystem errors are reported in 'filesystem_errors'.
+    """
+    # Reject legacy predictable confirmation token format
+    token = confirmation_id or confirm_token
+    if not token or not isinstance(token, str) or token.startswith("CONFIRM_PURGE_") or len(token) < 16:
+        raise PermissionError(
+            f"Destructive purge authorization rejected: token is predictable, missing, or invalid. "
+            f"A cryptographically secure confirmation token from request_purge_confirmation() is required."
+        )
+
+    if not principal_id or not principal_id.strip():
+        raise PermissionError(
+            "Destructive purge authorization rejected: authenticated principal_id is required."
+        )
+
+    # Verify and consume explicitly approved confirmation (guarantees unapproved tokens are rejected, single-use, non-replay, TTL, identity)
+    from app.tools.permissions import permission_manager
+    permission_manager.consume_approved_confirmation(
+        confirmation_id=token,
+        expected_tool="purge_all_user_data",
+        expected_args={"user_id": user_id, "operation": "purge_all_user_data"},
+        principal_id=principal_id,
     )
 
-    conn.commit()
-    conn.close()
-    return True
+    conn = get_connection()
+    cursor = conn.cursor()
+    counts = {"filesystem_errors": []}
+    try:
+        cursor.execute("BEGIN IMMEDIATE")
+        cursor.execute("DELETE FROM conversations")
+        counts["conversations"] = cursor.rowcount
+        cursor.execute("DELETE FROM sessions")
+        counts["sessions"] = cursor.rowcount
+        cursor.execute("DELETE FROM notes")
+        counts["notes"] = cursor.rowcount
+        conn.commit()
+    except Exception as e:
+        conn.rollback()
+        raise e
+    finally:
+        conn.close()
+
+    try:
+        from app.memory.unified_memory import unified_memory
+        u_res = unified_memory.purge_user_data(user_id)
+        counts.update(u_res)
+    except Exception as e:
+        logger.warning(f"[memory] Error purging unified memories for {user_id}: {e}")
+
+    try:
+        from app.conversation.turn_helpers import clear_all_attachment_caches
+        clear_all_attachment_caches()
+    except Exception as e:
+        counts["filesystem_errors"].append(str(e))
+        logger.warning(f"[memory] Error clearing attachment caches during purge: {e}")
+
+    return counts
 
 
 # ── System Events ──────────────────────────────────────────

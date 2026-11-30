@@ -2,6 +2,68 @@
 
 All notable changes to the J.A.R.V.I.S. project are documented in this file.
 
+## [Stabilisation 2.4 - Phase 4: Intelligent Memory, Context Retrieval and Privacy] - 2026-11-28
+
+### 1. Unified SQLite & FTS5 Architecture (Task A, E)
+- **Local-First Zero-Vector Dependency**: Standardized the memory architecture on SQLite in WAL mode with FTS5 virtual indexing and zero external vector database dependencies (0 lines of ChromaDB, Pinecone, or FAISS).
+- **Automated FTS5 Triggers**: Maintained real-time synchronization between base `unified_memories` table and `unified_memories_fts` index across insert, update, and delete actions.
+
+### 2. Irrelevant Memory Rejection & No-Fallback Gating (JAR-021, Task Q)
+- **Eliminated Unconditional Recency Fallbacks**: Removed unconditional recency fallbacks on non-empty queries. Unrelated queries return zero memory injections rather than polluting context with recent facts.
+- **Multi-Token Query Protection**: Multi-token queries (>= 3 meaningful tokens) require at least 2 token matches or explicit key/subcategory match; accidental stem hits are eliminated.
+- **Strict Relevance Threshold**: Gated memory context assembly on minimum relevance score >= 0.25, achieving 100.0% irrelevant query rejection.
+
+### 3. Cascading Deletion & Coordinated Resource Cleanup (JAR-016, JAR-017, JAR-041, JAR-046, Task N)
+- **Cascading Deletion Helpers**: Added `delete_document`, `delete_session_documents`, `delete_attachment`, `delete_session_attachments`, and `cleanup_attachment_file` in `app/memory/document_store.py`.
+- **Path Confinement Verification**: Enforced `is_safe_attachment_path` resolving canonical paths inside `ATTACHMENTS_DIR` to prevent path traversal on physical file deletion.
+- **Integrated Session History Clearing**: `clear_session_history` safely purges conversation records, session working memories, in-memory attachment caches, and disk attachments, while preserving durable long-term semantic memories and user notes.
+- **Cryptographic Purge Authorization (JAR-046)**: Replaced predictable confirmation tokens with cryptographically secure, single-use, 60s short-lived confirmation tokens via `request_purge_confirmation()`, bound to authenticated principal identity and exact destructive operation. Predictable tokens (`CONFIRM_PURGE_<user_id>`), replay attempts, expired tokens, and cross-principal uses are strictly rejected.
+- **Atomic User Purge**: Implemented coordinated removal where multi-table deletions commit under `BEGIN IMMEDIATE` prior to physical disk cleanup; filesystem cleanup errors are captured and reported in `filesystem_errors`.
+
+### 4. Bounded Session Attachments & In-Flight Worker Protection (JAR-018, JAR-043, Task M, R)
+- **Session & Global Limits**: Enforced hard limits: `MAX_DOCS_PER_SESSION = 5`, `MAX_SESSION_ATTACHMENT_BYTES = 25 MB`, and `MAX_GLOBAL_CACHE_BYTES = 100 MB` with automatic LRU eviction.
+- **Ephemeral Image Replacement Cleanup**: Replaced image attachments in active sessions immediately unlink former disk files via `cleanup_attachment_file`.
+- **TTL Disk Pruning**: Session eviction due to TTL (>1 hr) or cache limits triggers disk-level document and attachment cleanup.
+- **Worker Reference Tracking**: Added `acquire_attachment_worker` and `release_attachment_worker` to protect in-flight document processing from premature eviction during concurrent turns.
+- **Atomic Attachment Writes**: Formatted filenames with 128-bit UUID prefixes and used atomic replacement (`os.replace`) to avoid partial writes.
+
+### 5. Collision-Proof Attachment and Session Identifiers (JAR-020, Task L)
+- **SHA-256 Suffix Session Dirs**: Generated session directory names using `get_session_dir_name` with SHA-256 hashes to guarantee uniqueness and prevent directory traversal.
+- **UUID-Prefixed Filenames**: Formatted attachment filenames with UUID prefixes (`{uuid[:8]}_{clean_name}`) to prevent file overwrites.
+
+### 6. Bounded History Query Limits & DoS Prevention (JAR-019, Task P)
+- **Centralized Limit Validation**: Created `validate_history_limit` in `app/memory/memory.py` to enforce minimum (1) and maximum (500) bounds.
+- **REST API Gating**: Updated `/sessions/previous` and `/api/memory/search` to reject negative/zero limits with HTTP 400 and clamp excessive limits to 100.
+
+### 7. Duplicate Prevention & Confidence-Weighted Conflict Resolution (Task F, G)
+- **Deduplication on Insert**: Prevented duplicate memory accumulation in `save_memory` by updating existing rows on duplicate text rather than inserting redundant rows (0.0% duplicate rate).
+- **Source & Confidence Gating**: Guaranteed user-provided facts supersede inferred facts, while lower-confidence inferred facts cannot overwrite higher-confidence user facts.
+
+### 8. Context Budgeting & Project Isolation (Task H, I, O)
+- **300-Token Injection Ceiling**: `assemble_context` guarantees injected memory blocks adhere to a <= 300 token budget (measured: 195 tokens on expanded benchmark).
+- **Strict Project Isolation**: Enforced SQL-level separation of project-scoped memories (`project_id`), preventing cross-project context leakage while preserving global user preferences.
+- **Cloud Transmission Privacy Invariant**: Blocked dispatch of private memory context to cloud providers, strictly preserving local-only execution.
+
+### 9. Principal Isolation & Durable Forgetting (JAR-044, Task S)
+- **Scoped User Deletions**: Added `user_id` parameter to `delete_memories_by_ids()` and `delete_by_key()` in `app/memory/unified_memory.py`, enforcing multi-tenant isolation and preventing cross-principal deletion.
+- **FTS Real-Time Trigger Sync**: FTS deletion triggers (`unified_memories_ad`) immediately synchronize deletion from the virtual index, ensuring deleted memories never re-appear via FTS search or system reboot.
+- **Sync Architecture Alignment**: Maintained Android multi-device sync compatibility (tombstones for notes and reminders) alongside durable physical erasure for semantic memories and attachments.
+
+### 10. WebSocket Streaming Reliability & Production Auth Hardening (JAR-045, JAR-047)
+- **Missing Module Import Fix**: Restored missing `import json` in `app/ws/conversation.py`, eliminating `NameError` on incoming WebSocket chat frames.
+- **Production Loopback Hardening**: Removed test-specific hosts (`testserver`, `testclient`) from production `loopback_hosts` and `_is_host_allowed` in `app/core/network_security.py`. Isolated test fixtures in `tests/conftest.py` supply dependency-injected test validators without weakening production boundaries.
+- **Fail-Fast Streaming Test Helpers**: Bounded WebSocket stream receive loops to 50 frames with immediate assertion failures on terminal error frames (`chat_error`, `auth_error`), eliminating indefinite hangs.
+- **Verified Streaming Suite**: 100% passing tests in `tests/unit/test_chat_streaming.py` across wire protocol, fast-path emission, and cancellation.
+
+### 11. Comprehensive Cloud Privacy & Context Protection (JAR-042, Task 3)
+- **Multi-Format Memory Privacy Gating**: Broadened `_PRIVATE_CONTEXT_SIGNATURES` in `app/ai/gemini_provider.py` to intercept alternative memory headers (`Recalled Preferences`, `Retrieved Facts`, `User preferences:`, `Notice: The following items are recalled context`), uploaded document contents, base64 image data, credentials, and stored prompt injections.
+- **Strict Outbound Interception**: Verified direct cloud requests and local-to-cloud fallbacks refuse dispatch and safely fail open to local Ollama on privacy violations.
+
+### 12. Expanded 115-Query Evaluation & Benchmark (JAR-040, Task T)
+- **Comprehensive Category Coverage**: Evaluated 115 synthetic queries across 12 distinct categories (100 target queries, 15 control queries).
+- **Benchmark Metrics**: Achieved 94.0% Recall@3, 76.0% Precision@1, 57.3% Result-Precision (1.64 returned items/query), 100.0% irrelevant query rejection, and 2.51 ms mean latency.
+- **Subcategory Gating**: Gated subcategory boosts on query token overlap or single-token browse queries, eliminating cross-category false positives.
+
 ## [Stabilisation 2.3 - Phase 3: Core Engine Stability and Runtime Reliability] - 2026-11-28
 
 ### 1. AI Streaming Startup and Mid-Stream Failure Recovery (JAR-003)

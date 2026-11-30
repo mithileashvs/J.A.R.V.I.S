@@ -161,8 +161,13 @@ class TaskManager:
         # Duplicate prevention (Task J): return active identical task if already running
         cmd_clean = command.strip()
         for existing in self._tasks.values():
-            if existing.status == TaskStatus.RUNNING and existing.command.strip() == cmd_clean and existing.project == project:
-                logger.info(f"[background_tasks] Duplicate task '{cmd_clean}' already running (id={existing.id}); returning active task.")
+            if (
+                existing.status == TaskStatus.RUNNING
+                and existing.command.strip() == cmd_clean
+                and existing.project == project
+                and (existing.name == name or not name)
+            ):
+                logger.info(f"[background_tasks] Duplicate task '{name}:{cmd_clean}' already running (id={existing.id}); returning active task.")
                 return existing
 
         broadcast = broadcast or self._default_broadcast

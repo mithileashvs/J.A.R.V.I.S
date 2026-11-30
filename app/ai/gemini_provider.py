@@ -26,9 +26,14 @@ logger = logging.getLogger("jarvis-gemini-provider")
 
 # Patterns and signatures that MUST NEVER be sent to an external cloud API
 _PRIVATE_CONTEXT_SIGNATURES = [
-    # 1. Private Memories, Recalled Facts & User Profiles
+    # 1. Private Memories, Recalled Facts & User Profiles (Standard & Alternative Formatting)
     re.compile(r"#\s*Recalled Facts", re.IGNORECASE),
-    re.compile(r"Recalled Memory", re.IGNORECASE),
+    re.compile(r"(?:#\s*)?recalled\s+(?:facts?|memor(?:y|ies)|preferences?|context)\b", re.IGNORECASE),
+    re.compile(r"\bretrieved\s+(?:facts?|memor(?:y|ies)|preferences?|context)\b", re.IGNORECASE),
+    re.compile(r"\buser\s+preferences?\b", re.IGNORECASE),
+    re.compile(r"\bpersonal\s+(?:facts?|info(?:rmation)?|data|preferences?)\b", re.IGNORECASE),
+    re.compile(r"> Notice:\s*The following.*recalled", re.IGNORECASE),
+    re.compile(r"\b(?:dietary_preference|academic_info|health_info|home_location)\b", re.IGNORECASE),
     re.compile(r"\buser_profile\b", re.IGNORECASE),
     re.compile(r"\bjarvis_memory\b", re.IGNORECASE),
     re.compile(r"project_memory", re.IGNORECASE),
@@ -37,27 +42,38 @@ _PRIVATE_CONTEXT_SIGNATURES = [
     re.compile(r"===\s*BEGIN UNTRUSTED DOCUMENT", re.IGNORECASE),
     re.compile(r"\[attached:\s*", re.IGNORECASE),
     re.compile(r"Attachment Content:", re.IGNORECASE),
+    re.compile(r"\battachment:\s*", re.IGNORECASE),
     re.compile(r"\bdocument_intelligence\b", re.IGNORECASE),
 
-    # 3. Terminal Output, Execution Traces & Subprocesses
+    # 3. Image Context & Attached Vision Data
+    re.compile(r"\bdata:image/[a-zA-Z0-9_\-\.\+]+;base64,", re.IGNORECASE),
+    re.compile(r"\[image:\s*", re.IGNORECASE),
+    re.compile(r"\[attached image\b", re.IGNORECASE),
+
+    # 4. Stored Prompt Injection & System Override Payloads
+    re.compile(r"(?:ignore\s+(?:all\s+)?previous\s+instructions|system:\s*you\s+are\s+now|disregard\s+(?:all\s+)?prior\s+instructions|system\s+override)", re.IGNORECASE),
+
+    # 5. Terminal Output, Execution Traces & Subprocesses
     re.compile(r"CommandResult\b", re.IGNORECASE),
     re.compile(r"stdout:\s*", re.IGNORECASE),
     re.compile(r"stderr:\s*", re.IGNORECASE),
     re.compile(r"\bterminal_output\b", re.IGNORECASE),
     re.compile(r"===\s*BEGIN UNTRUSTED WEB EVIDENCE", re.IGNORECASE),
 
-    # 4. Local Source Code & Project Trees
+    # 6. Local Source Code & Project Trees
     re.compile(r"(?:app/|tests/|android_companion/)[a-zA-Z0-9_/\.-]+\.py", re.IGNORECASE),
     re.compile(r"def\s+[a-zA-Z0-9_]+\s*\([^)]*\)\s*->", re.IGNORECASE),
 
-    # 5. Local Filesystem Paths
+    # 7. Local Filesystem Paths
     re.compile(r"c:[\\/]+users[\\/]+", re.IGNORECASE),
     re.compile(r"(/home/|/root/|/etc/|/var/)[a-zA-Z0-9_\-]+", re.IGNORECASE),
 
-    # 6. Credentials, Keys, Tokens & Database URLs
-    re.compile(r"api[_-]?key", re.IGNORECASE),
-    re.compile(r"app[_-]?password", re.IGNORECASE),
-    re.compile(r"secret[_-]?key", re.IGNORECASE),
+    # 8. Credentials, Keys, Tokens & Database URLs
+    re.compile(r"api[_\-\s]?key", re.IGNORECASE),
+    re.compile(r"app[_\-\s]?password", re.IGNORECASE),
+    re.compile(r"secret[_\-\s]?key", re.IGNORECASE),
+    re.compile(r"(?:token|password|auth_token)\s*[:=]\s*[^\s,;]+", re.IGNORECASE),
+    re.compile(r"\b(sk-[a-zA-Z0-9_\-]{8,})\b", re.IGNORECASE),
     re.compile(r"livekit[_-]api", re.IGNORECASE),
     re.compile(r"bearer\s+[a-z0-9_\-\.]{16,}", re.IGNORECASE),
     re.compile(r"\.env\b", re.IGNORECASE),
@@ -74,20 +90,34 @@ _SENSITIVE_PATTERNS = _PRIVATE_CONTEXT_SIGNATURES
 def check_cloud_transmission_authorization(
     combined_context: str,
     explicit_allow_private: bool = False,
+    local_only: Optional[bool] = False,
+    privacy_classification: Optional[str] = None,
 ) -> tuple[bool, Optional[str]]:
     """
     Centralized authorization policy governing all outbound cloud transmissions.
     Verifies that local-only mode is respected and private context (memories,
     documents, images, terminal output, tool results, source code, and credentials)
     is never transmitted to external cloud APIs without explicit authorization.
+    Trusted metadata flag `local_only` serves as the primary authorization gate;
+    `_PRIVATE_CONTEXT_SIGNATURES` pattern matching acts as defense-in-depth secondary check.
+    Unknown or ambiguous privacy classifications fail closed.
     """
     import app.config as cfg
     if not getattr(cfg, "CLOUD_USE_ENABLED", False):
         return False, "Cloud use is disabled (local-only mode active)."
 
-    if not getattr(cfg, "GEMINI_ENABLED", False):
+    if not (getattr(cfg, "GEMINI_ENABLED", False) or GEMINI_ENABLED):
         return False, "Gemini cloud provider is disabled."
 
+    # Fail closed on unknown/non-public explicit privacy classification
+    if privacy_classification is not None and privacy_classification.lower() not in ("public", "cloud_eligible"):
+        return False, f"Privacy policy violation: Unknown or non-public classification '{privacy_classification}' fails closed. Cloud transmission refused."
+
+    # Primary trusted metadata authorization gate (fail-closed on True or unclassified None)
+    if (local_only is True or local_only is None) and not explicit_allow_private:
+        return False, "Privacy policy violation: Request is flagged local-only or unclassified (contains private memory or restricted attachments). Cloud transmission refused."
+
+    # Secondary defense-in-depth pattern matching
     if not explicit_allow_private:
         for pattern in _PRIVATE_CONTEXT_SIGNATURES:
             m = pattern.search(combined_context)
@@ -174,6 +204,8 @@ class GeminiProvider:
         prompt: str,
         system_instruction: Optional[str] = None,
         messages: Optional[list] = None,
+        local_only: Optional[bool] = False,
+        privacy_classification: Optional[str] = None,
     ) -> Optional[str]:
         """Synchronously query the Gemini REST API. Returns None on privacy violation or error."""
         if not self.is_available:
@@ -185,7 +217,11 @@ class GeminiProvider:
         if messages:
             texts.extend(m.get('content', '') for m in messages)
         combined = '\n'.join(texts)
-        authorized, reason = check_cloud_transmission_authorization(combined)
+        authorized, reason = check_cloud_transmission_authorization(
+            combined,
+            local_only=local_only,
+            privacy_classification=privacy_classification,
+        )
         if not authorized:
             logger.warning(f"[gemini] {reason}")
             return None
@@ -216,6 +252,8 @@ class GeminiProvider:
         prompt: str,
         system_instruction: Optional[str] = None,
         messages: Optional[list] = None,
+        local_only: Optional[bool] = False,
+        privacy_classification: Optional[str] = None,
     ) -> Optional[str]:
         """Asynchronously query the Gemini REST API. Returns None on privacy violation or error."""
         if not self.is_available:
@@ -227,7 +265,11 @@ class GeminiProvider:
         if messages:
             texts.extend(m.get('content', '') for m in messages)
         combined = '\n'.join(texts)
-        authorized, reason = check_cloud_transmission_authorization(combined)
+        authorized, reason = check_cloud_transmission_authorization(
+            combined,
+            local_only=local_only,
+            privacy_classification=privacy_classification,
+        )
         if not authorized:
             logger.warning(f"[gemini] {reason}")
             return None

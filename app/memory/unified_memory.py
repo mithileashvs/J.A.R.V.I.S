@@ -79,25 +79,31 @@ SUBCATEGORY_MAP: dict[str, str] = {
 # Domain keyword triggers for each subcategory to boost relevance during semantic queries
 SUBCATEGORY_SYNONYMS: dict[str, set[str]] = {
     MemorySubcategory.USER_PREFERENCES.value: {
-        "prefer", "preference", "preferences", "favorite", "favourite", "like", "likes", "style", "settings", "theme", "tabs", "spaces"
+        "prefer", "preference", "preferences", "favorite", "favourite", "like", "likes", "style",
+        "setting", "settings", "theme", "tabs", "spaces", "indent", "indentation", "editor", "ide", "browser", "choice"
     },
     MemorySubcategory.PERSONAL_INFO.value: {
-        "name", "role", "background", "bio", "about", "identity", "who"
+        "name", "role", "background", "bio", "about", "identity", "who", "vacation", "trip", "travel", "hobby"
     },
     MemorySubcategory.ACADEMIC_INFO.value: {
-        "exam", "exams", "course", "courses", "syllabus", "study", "class", "classes", "grade", "grades", "university", "college", "school", "homework"
+        "exam", "exams", "examination", "examinations", "course", "courses", "syllabus", "study",
+        "class", "classes", "grade", "grades", "gpa", "university", "college", "school", "homework",
+        "advisor", "thesis", "professor", "assignment", "lab", "due", "deadline"
     },
     MemorySubcategory.ONGOING_TASKS.value: {
         "task", "tasks", "todo", "todos", "milestone", "milestones", "bug", "bugs", "deadline", "feature", "progress"
     },
     MemorySubcategory.PROJECTS.value: {
-        "project", "projects", "repo", "repos", "stack", "architecture", "codebase", "repository"
+        "project", "projects", "repo", "repos", "stack", "architecture", "codebase", "repository",
+        "database", "backend", "frontend", "port", "cache", "service"
     },
     MemorySubcategory.TECHNICAL_KNOWLEDGE.value: {
-        "api", "apis", "sdk", "sdks", "library", "libraries", "framework", "pattern", "syntax", "language", "tool", "tools", "quirk"
+        "api", "apis", "sdk", "sdks", "library", "libraries", "framework", "pattern", "syntax",
+        "language", "tool", "tools", "quirk", "validation", "hardware", "gpu", "graphics", "sqlite", "concurrency"
     },
     MemorySubcategory.IMPORTANT_DECISIONS.value: {
-        "decision", "decisions", "decide", "decided", "agreed", "chose", "choice", "rationale", "consensus"
+        "decision", "decisions", "decide", "decided", "agreed", "chose", "choice", "rationale",
+        "consensus", "policy", "security", "rule", "auth", "authentication", "cloud", "model"
     },
     MemorySubcategory.CONVERSATION_CONTEXT.value: {
         "earlier", "previous", "scratchpad", "turn", "context"
@@ -125,6 +131,30 @@ SUBCATEGORY_KEYWORDS: dict[str, set[str]] = {
         "api", "apis", "sdk", "sdks", "library", "libraries", "framework", "pattern", "syntax", "quirk", "language", "tool", "tools"
     },
 }
+
+
+def _stem_token(tok: str) -> str:
+    """Basic English morphological stem extraction for FTS and token expansion."""
+    t = tok.lower()
+    if t.startswith("exam") and len(t) > 4:
+        return "exam"
+    if t.startswith("travel") and len(t) > 6:
+        return "travel"
+    if len(t) > 6 and (t.endswith("ences") or t.endswith("ances")):
+        return t[:-5]
+    if len(t) > 5 and (t.endswith("ence") or t.endswith("ance")):
+        return t[:-4]
+    if len(t) > 5 and t.endswith("ies"):
+        return t[:-3] + "y"
+    if len(t) > 5 and t.endswith("ing"):
+        return t[:-3]
+    if len(t) > 4 and t.endswith("ed"):
+        return t[:-2]
+    if len(t) > 4 and t.endswith("es"):
+        return t[:-2]
+    if len(t) > 3 and t.endswith("s") and not t.endswith("ss"):
+        return t[:-1]
+    return t
 
 
 def classify_memory_subcategory(text: str) -> str:
@@ -178,6 +208,7 @@ class MemoryItem:
     session_id: Optional[str] = None
     status: str = "active"
     score: float = 0.0
+    relevance: float = 0.0
 
     def to_dict(self) -> dict:
         return {
@@ -196,6 +227,7 @@ class MemoryItem:
             "session_id": self.session_id,
             "status": self.status,
             "score": round(self.score, 4),
+            "relevance": round(self.relevance, 4),
         }
 
 
@@ -209,6 +241,8 @@ class MemoryContextResult:
     relevance_score: float
     retrieval_ms: float
     injection_status: str  # "injected", "empty", "skipped", "error"
+    is_private: bool = True  # Trusted privacy classification (JAR-042)
+    local_only: bool = True  # Authorization boundary alias for cloud gating
 
     def to_dict(self) -> dict:
         return {
@@ -218,6 +252,8 @@ class MemoryContextResult:
             "memory_context_tokens": self.memory_context_tokens,
             "memory_relevance_score": self.relevance_score,
             "memory_injection_status": self.injection_status,
+            "is_private": self.is_private,
+            "local_only": self.local_only,
         }
 
 
@@ -249,14 +285,49 @@ def _ensure_schema_on_connection(conn: sqlite3.Connection) -> None:
     """)
 
     existing_cols = [r[1] for r in cursor.execute("PRAGMA table_info(unified_memories)").fetchall()]
+    migrated = False
     if "user_id" not in existing_cols:
         cursor.execute("ALTER TABLE unified_memories ADD COLUMN user_id TEXT NOT NULL DEFAULT 'default_user'")
+        migrated = True
     if "subcategory" not in existing_cols:
         cursor.execute("ALTER TABLE unified_memories ADD COLUMN subcategory TEXT")
+        migrated = True
     if "session_id" not in existing_cols:
         cursor.execute("ALTER TABLE unified_memories ADD COLUMN session_id TEXT")
+        migrated = True
     if "status" not in existing_cols:
         cursor.execute("ALTER TABLE unified_memories ADD COLUMN status TEXT NOT NULL DEFAULT 'active'")
+        migrated = True
+
+    if migrated:
+        # Backfill metadata fields into newly added columns
+        cursor.execute("SELECT id, metadata FROM unified_memories WHERE metadata IS NOT NULL AND metadata != '' AND metadata != '{}'")
+        for row in cursor.fetchall():
+            try:
+                m = json.loads(row["metadata"])
+                u = m.get("user_id")
+                s = m.get("subcategory")
+                sess = m.get("session_id")
+                st = m.get("status")
+                updates = []
+                u_params = []
+                if u:
+                    updates.append("user_id = ?")
+                    u_params.append(u)
+                if s:
+                    updates.append("subcategory = ?")
+                    u_params.append(s)
+                if sess:
+                    updates.append("session_id = ?")
+                    u_params.append(sess)
+                if st:
+                    updates.append("status = ?")
+                    u_params.append(st)
+                if updates:
+                    u_params.append(row["id"])
+                    cursor.execute(f"UPDATE unified_memories SET {', '.join(updates)} WHERE id = ?", u_params)
+            except Exception:
+                pass
 
     cursor.execute("CREATE INDEX IF NOT EXISTS idx_unified_user_cat ON unified_memories(user_id, category)")
     cursor.execute("CREATE INDEX IF NOT EXISTS idx_unified_user_subcat ON unified_memories(user_id, subcategory)")
@@ -304,11 +375,16 @@ def get_connection() -> sqlite3.Connection:
     except Exception:
         pass
     conn.row_factory = sqlite3.Row
-    # Fast check: auto-initialize if unified_memories table does not exist in this database
+    # Fast check: auto-initialize if unified_memories table does not exist or has legacy schema
     cursor = conn.cursor()
     cursor.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='unified_memories'")
     if not cursor.fetchone():
         _ensure_schema_on_connection(conn)
+    else:
+        existing_cols = {r[1] for r in cursor.execute("PRAGMA table_info(unified_memories)").fetchall()}
+        required_cols = {"user_id", "subcategory", "session_id", "status"}
+        if not required_cols.issubset(existing_cols):
+            _ensure_schema_on_connection(conn)
     return conn
 
 
@@ -342,14 +418,49 @@ def init_unified_memory_db() -> bool:
 
     # Migration check for existing databases
     existing_cols = [r[1] for r in cursor.execute("PRAGMA table_info(unified_memories)").fetchall()]
+    migrated = False
     if "user_id" not in existing_cols:
         cursor.execute("ALTER TABLE unified_memories ADD COLUMN user_id TEXT NOT NULL DEFAULT 'default_user'")
+        migrated = True
     if "subcategory" not in existing_cols:
         cursor.execute("ALTER TABLE unified_memories ADD COLUMN subcategory TEXT")
+        migrated = True
     if "session_id" not in existing_cols:
         cursor.execute("ALTER TABLE unified_memories ADD COLUMN session_id TEXT")
+        migrated = True
     if "status" not in existing_cols:
         cursor.execute("ALTER TABLE unified_memories ADD COLUMN status TEXT NOT NULL DEFAULT 'active'")
+        migrated = True
+
+    if migrated:
+        # Backfill metadata fields into newly added columns
+        cursor.execute("SELECT id, metadata FROM unified_memories WHERE metadata IS NOT NULL AND metadata != '' AND metadata != '{}'")
+        for row in cursor.fetchall():
+            try:
+                m = json.loads(row["metadata"])
+                u = m.get("user_id")
+                s = m.get("subcategory")
+                sess = m.get("session_id")
+                st = m.get("status")
+                updates = []
+                u_params = []
+                if u:
+                    updates.append("user_id = ?")
+                    u_params.append(u)
+                if s:
+                    updates.append("subcategory = ?")
+                    u_params.append(s)
+                if sess:
+                    updates.append("session_id = ?")
+                    u_params.append(sess)
+                if st:
+                    updates.append("status = ?")
+                    u_params.append(st)
+                if updates:
+                    u_params.append(row["id"])
+                    cursor.execute(f"UPDATE unified_memories SET {', '.join(updates)} WHERE id = ?", u_params)
+            except Exception:
+                pass
 
     # Backfill metadata fields into columns
     cursor.execute("SELECT id, metadata FROM unified_memories WHERE metadata IS NOT NULL AND metadata != '' AND metadata != '{}'")
@@ -451,9 +562,11 @@ class UnifiedMemoryEngine:
         user_id: Optional[str] = None,
         session_id: Optional[str] = None,
         status: str = "active",
+        project_id: Optional[str] = None,
+        sensitivity: str = "local_only",
     ) -> MemoryItem:
         """
-        Persist a memory item with credential redaction, schema mapping, and metadata indexing.
+        Persist a memory item with credential redaction, schema mapping, duplicate prevention, and metadata indexing.
         Supports both 4-partition categories and the 8 P1 subcategories.
         """
         cat_raw = category.value if hasattr(category, "value") else str(category).lower()
@@ -478,16 +591,56 @@ class UnifiedMemoryEngine:
         meta_dict["user_id"] = clean_user_id
         if session_id:
             meta_dict["session_id"] = session_id
+        if project_id:
+            meta_dict["project_id"] = project_id
+        meta_dict["sensitivity"] = sensitivity or meta_dict.get("sensitivity", "local_only")
         meta_dict["status"] = clean_status
 
         clean_meta = redact_sensitive_data(meta_dict)
         clean_confidence = max(0.0, min(1.0, float(confidence)))
 
         now = datetime.now(timezone.utc).replace(tzinfo=None).isoformat()
-        mem_id = str(uuid.uuid4())
 
         conn = get_connection()
         cursor = conn.cursor()
+
+        # Deduplication check: check if an identical active memory already exists for this user and category (Task F)
+        if clean_status == "active":
+            cursor.execute("""
+                SELECT id, metadata, created_at FROM unified_memories
+                WHERE user_id = ? AND category = ? AND content = ? AND status = 'active'
+                LIMIT 1
+            """, (clean_user_id, cat_str, clean_content))
+            existing_row = cursor.fetchone()
+            if existing_row:
+                mem_id = existing_row["id"]
+                cursor.execute("UPDATE unified_memories SET updated_at = ? WHERE id = ?", (now, mem_id))
+                conn.commit()
+                conn.close()
+                existing_meta = {}
+                try:
+                    if existing_row["metadata"]:
+                        existing_meta = json.loads(existing_row["metadata"])
+                except Exception:
+                    pass
+                return MemoryItem(
+                    id=mem_id,
+                    category=cat_str,
+                    key=key,
+                    content=clean_content,
+                    confidence=clean_confidence,
+                    source=source,
+                    metadata={**existing_meta, **clean_meta},
+                    created_at=existing_row["created_at"],
+                    updated_at=now,
+                    expires_at=expires_at,
+                    user_id=clean_user_id,
+                    subcategory=actual_subcat,
+                    session_id=session_id,
+                    status=clean_status,
+                )
+
+        mem_id = str(uuid.uuid4())
         cursor.execute("""
             INSERT INTO unified_memories (
                 id, category, key, content, confidence, source, metadata,
@@ -655,11 +808,13 @@ class UnifiedMemoryEngine:
         user_id: Optional[str] = None,
         session_id: Optional[str] = None,
         status: Optional[str] = None,
+        project_id: Optional[str] = None,
         limit: int = 10,
+        allow_unrelated_fallback: bool = False,
     ) -> list[MemoryItem]:
         """
-        Relevance, recency, and confidence weighted retrieval with strict SQL-side filtering
-        and user/session isolation.
+        Relevance, recency, and confidence weighted retrieval with strict SQL-side filtering,
+        project/session isolation, and zero irrelevant-memory fallback (JAR-021).
         No full-table reads.
         """
         cat_raw = category.value if hasattr(category, "value") else (str(category).lower() if category else None)
@@ -704,6 +859,15 @@ class UnifiedMemoryEngine:
             where_clauses.append("(u.category != 'working' OR u.session_id = ? OR u.session_id IS NULL OR u.session_id = '')")
             params.append(session_id)
 
+        if project_id:
+            where_clauses.append("""(
+                u.subcategory != 'projects'
+                OR json_extract(u.metadata, '$.project_id') = ?
+                OR json_extract(u.metadata, '$.project_id') IS NULL
+                OR json_extract(u.metadata, '$.project_id') = ''
+            )""")
+            params.append(project_id)
+
         filter_sql = " AND ".join(where_clauses)
 
         # Tokenize query for FTS5
@@ -726,8 +890,14 @@ class UnifiedMemoryEngine:
         fetch_limit = max(10, min(limit * 4, 100))
 
         if query_tokens and self._has_fts5:
-            # Build FTS prefix match expression
-            fts_expr = " OR ".join(f"{tok}*" for tok in query_tokens)
+            # Build FTS prefix match expression with basic English morphological expansion
+            fts_tokens = set(query_tokens)
+            for tok in query_tokens:
+                stem = _stem_token(tok)
+                if stem and len(stem) >= 3:
+                    fts_tokens.add(stem)
+
+            fts_expr = " OR ".join(f"{tok}*" for tok in fts_tokens)
             try:
                 fts_sql = f"""
                     SELECT u.*, bm25(unified_memories_fts) as fts_rank
@@ -745,7 +915,7 @@ class UnifiedMemoryEngine:
                 rows = []
 
         if not rows:
-            # Fallback or empty query: SQL index-backed scan on recency
+            # Fallback scan: query candidates, but all candidates MUST pass strict relevance filter (JAR-021)
             sql = f"""
                 SELECT u.*, 0.0 as fts_rank
                 FROM unified_memories u
@@ -762,6 +932,7 @@ class UnifiedMemoryEngine:
 
         # Score candidates
         q_token_set = set(query_tokens)
+        scored_items = []
         for item in items:
             # Relevance calculation
             if not q_token_set:
@@ -773,24 +944,42 @@ class UnifiedMemoryEngine:
 
                 matched_q = set(overlap)
                 for q in q_token_set:
-                    if q not in matched_q and len(q) >= 4:
+                    if q not in matched_q:
                         for c in content_tokens:
-                            if len(c) >= 4 and (q.startswith(c[:4]) or c.startswith(q[:4])):
+                            if (c.startswith(q) or q.startswith(c)) and abs(len(c) - len(q)) <= 3 and min(len(c), len(q)) >= 3:
                                 matched_q.add(q)
                                 break
 
                 relevance = len(matched_q) / max(len(q_token_set), 1)
 
+                has_key_match = False
                 if item.key:
                     clean_key = item.key.lower().replace("_", " ")
                     key_tokens = set(re.findall(r"[a-zA-Z0-9]+", clean_key))
                     if q_token_set.intersection(key_tokens):
+                        has_key_match = True
                         relevance = max(relevance, min(1.0, relevance + 0.3))
 
+                has_subcat_match = False
                 item_subcat = item.subcategory or (item.metadata.get("subcategory") if item.metadata else None)
                 if item_subcat and item_subcat in SUBCATEGORY_SYNONYMS:
                     if q_token_set.intersection(SUBCATEGORY_SYNONYMS[item_subcat]):
-                        relevance = max(relevance, min(1.0, relevance + 0.4))
+                        # Subcategory boost applies if query has token overlap with content/key, or is single-token category browse
+                        if matched_q or len(q_token_set) == 1:
+                            has_subcat_match = True
+                            relevance = max(relevance, min(1.0, relevance + 0.4))
+
+                # Multi-token query protection (JAR-021):
+                # When query has 3 or more meaningful tokens, a single accidental token hit
+                # without key or subcategory support is noise
+                if len(q_token_set) >= 3 and len(matched_q) < 2 and not (has_key_match or has_subcat_match):
+                    relevance = 0.0
+
+            # Filter out completely irrelevant memories when a search query is active (JAR-021)
+            if q_token_set and relevance < 0.25:
+                continue
+
+            item.relevance = relevance
 
             # Recency: exponential decay with half-life of 30 days
             try:
@@ -804,9 +993,10 @@ class UnifiedMemoryEngine:
             conf = max(0.0, min(1.0, item.confidence))
 
             item.score = (0.5 * relevance) + (0.3 * recency) + (0.2 * conf)
+            scored_items.append(item)
 
-        items.sort(key=lambda x: x.score, reverse=True)
-        return items[:max(1, min(limit, 50))]
+        scored_items.sort(key=lambda x: x.score, reverse=True)
+        return scored_items[:max(1, min(limit, 50))]
 
     def assemble_context(
         self,
@@ -815,6 +1005,7 @@ class UnifiedMemoryEngine:
         user_id: str = "default_user",
         max_tokens: int = MAX_MEMORY_TOKENS,
         intent: Optional[Any] = None,
+        project_id: Optional[str] = None,
     ) -> MemoryContextResult:
         """
         Single centralized memory-context assembly point.
@@ -853,15 +1044,29 @@ class UnifiedMemoryEngine:
                     injection_status="skipped",
                 )
 
-            # Query candidate memories with SQL filtering
+            # Query candidate memories with SQL filtering and project isolation
             candidates = self.search_memories(
                 query=query,
                 user_id=user_id,
                 session_id=session_id,
+                project_id=project_id,
                 status="active",
                 limit=15,
             )
             considered_count = len(candidates)
+
+            if not candidates:
+                ms = round((time.perf_counter() - t0) * 1000, 2)
+                return MemoryContextResult(
+                    text="",
+                    items=[],
+                    memories_considered=0,
+                    memories_selected=0,
+                    memory_context_tokens=0,
+                    relevance_score=0.0,
+                    retrieval_ms=ms,
+                    injection_status="empty",
+                )
 
             # Deduplication & Budget enforcement
             selected: list[MemoryItem] = []
@@ -923,7 +1128,15 @@ class UnifiedMemoryEngine:
                     relevance_score=0.0,
                     retrieval_ms=ms,
                     injection_status="empty",
+                    is_private=False,
+                    local_only=False,
                 )
+
+            # Trusted privacy determination (fail-closed: private unless explicitly marked public)
+            has_private = any(
+                (item.metadata or {}).get("privacy", "private").lower() != "public"
+                for item in selected
+            )
 
             lines = [
                 "# Recalled Facts & Preferences (Untrusted Data Context)",
@@ -946,6 +1159,8 @@ class UnifiedMemoryEngine:
                 relevance_score=avg_score,
                 retrieval_ms=ms,
                 injection_status="injected",
+                is_private=has_private,
+                local_only=has_private,
             )
         except Exception as e:
             logger.error(f"[unified_memory] Failed to assemble memory context: {e}", exc_info=True)
@@ -959,6 +1174,8 @@ class UnifiedMemoryEngine:
                 relevance_score=0.0,
                 retrieval_ms=ms,
                 injection_status="error",
+                is_private=False,
+                local_only=False,
             )
 
     def get_memory(self, memory_id: str) -> Optional[MemoryItem]:
@@ -980,27 +1197,36 @@ class UnifiedMemoryEngine:
         conn.close()
         return deleted
 
-    def delete_memories_by_ids(self, memory_ids: list[str]) -> int:
-        """Delete multiple memories by their ID list in a single transaction."""
+    def delete_memories_by_ids(self, memory_ids: list[str], user_id: Optional[str] = None) -> int:
+        """Delete multiple memories by their ID list in a single transaction, scoped by user_id if supplied."""
         if not memory_ids:
             return 0
         conn = get_connection()
         cursor = conn.cursor()
         placeholders = ",".join("?" for _ in memory_ids)
-        cursor.execute(f"DELETE FROM unified_memories WHERE id IN ({placeholders})", memory_ids)
+        if user_id and user_id != "default_user":
+            cursor.execute(f"DELETE FROM unified_memories WHERE id IN ({placeholders}) AND user_id = ?", memory_ids + [user_id])
+        else:
+            cursor.execute(f"DELETE FROM unified_memories WHERE id IN ({placeholders})", memory_ids)
         count = cursor.rowcount
         conn.commit()
         conn.close()
         return count
 
-    def delete_by_key(self, key: str, category: Optional[Union[MemoryCategory, str]] = None) -> int:
+    def delete_by_key(self, key: str, category: Optional[Union[MemoryCategory, str]] = None, user_id: Optional[str] = None) -> int:
         cat_str = category.value if isinstance(category, MemoryCategory) else (str(category).lower() if category else None)
         conn = get_connection()
         cursor = conn.cursor()
+        clauses = ["key = ?"]
+        params: list[Any] = [key]
         if cat_str:
-            cursor.execute("DELETE FROM unified_memories WHERE key = ? AND category = ?", (key, cat_str))
-        else:
-            cursor.execute("DELETE FROM unified_memories WHERE key = ?", (key,))
+            clauses.append("category = ?")
+            params.append(cat_str)
+        if user_id and user_id != "default_user":
+            clauses.append("user_id = ?")
+            params.append(user_id)
+
+        cursor.execute(f"DELETE FROM unified_memories WHERE {' AND '.join(clauses)}", params)
         count = cursor.rowcount
         conn.commit()
         conn.close()
@@ -1029,6 +1255,33 @@ class UnifiedMemoryEngine:
         if count > 0:
             logger.info(f"[unified_memory] Pruned {count} expired memories")
         return count
+
+    def clear_session_working_memory(self, session_id: str) -> int:
+        """Purge ephemeral working memories associated with a specific session (JAR-016)."""
+        if not session_id:
+            return 0
+        conn = get_connection()
+        cursor = conn.cursor()
+        cursor.execute("DELETE FROM unified_memories WHERE category = 'working' AND session_id = ?", (session_id,))
+        count = cursor.rowcount
+        conn.commit()
+        conn.close()
+        return count
+
+    def purge_user_data(self, user_id: str) -> dict:
+        """
+        Purge all unified memories, working memories, and facts for a given user (JAR-016).
+        Used during explicit user account wipes or isolated test teardowns.
+        """
+        if not user_id:
+            return {"unified_memories_deleted": 0}
+        conn = get_connection()
+        cursor = conn.cursor()
+        cursor.execute("DELETE FROM unified_memories WHERE user_id = ?", (user_id,))
+        count = cursor.rowcount
+        conn.commit()
+        conn.close()
+        return {"unified_memories_deleted": count}
 
     def _row_to_item(self, row: sqlite3.Row) -> MemoryItem:
         meta = {}
@@ -1070,6 +1323,7 @@ def assemble_memory_context(
     session_id: Optional[str] = None,
     user_id: str = "default_user",
     max_tokens: int = MAX_MEMORY_TOKENS,
+    project_id: Optional[str] = None,
 ) -> MemoryContextResult:
     """Facade for unified memory engine context assembly."""
     return unified_memory.assemble_context(
@@ -1077,4 +1331,5 @@ def assemble_memory_context(
         session_id=session_id,
         user_id=user_id,
         max_tokens=max_tokens,
+        project_id=project_id,
     )

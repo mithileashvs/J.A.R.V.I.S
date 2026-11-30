@@ -216,6 +216,7 @@ def call_llm_with_fallback(
     temperature: float = 0.7,
     num_predict: int = 800,
     keep_alive: Optional[str] = None,
+    local_only: bool = False,
 ) -> str:
     """
     Central response-generation mechanism with bounded retries, metadata tracking, and constrained local fallback.
@@ -352,6 +353,12 @@ def call_llm_with_fallback(
             "Request exceeds local model context bounds. Please reduce prompt size or use document chunking.",
             {"model_used": primary_model, "fallback_used": False, "oversized": True}
         )
+    elif local_only:
+        logger.info("[llm_orchestrator] Cloud fallback suppressed: request flagged local_only (private memory or attachments).")
+        return LLMResponse(
+            "Local model inference failed. Cloud fallback is blocked because this request contains private context.",
+            {"model_used": primary_model, "fallback_used": False, "privacy_blocked": True}
+        )
     elif GEMINI_FALLBACK_ENABLED:
         try:
             from gemini_provider import gemini_provider
@@ -362,6 +369,7 @@ def call_llm_with_fallback(
                     user_msg,
                     system_instruction=sys_msg,
                     messages=messages,
+                    local_only=local_only,
                 )
                 if gemini_res:
                     return LLMResponse(gemini_res, {
