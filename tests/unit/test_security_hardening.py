@@ -76,7 +76,7 @@ def test_request_authenticated_checks_proxy_headers():
 def test_gemini_provider_uses_header_auth():
     from app.ai.gemini_provider import GeminiProvider
 
-    with patch("app.ai.gemini_provider.GEMINI_ENABLED", True), \
+    with patch("app.config.GEMINI_ENABLED", True), \
          patch("app.config.CLOUD_USE_ENABLED", True):
         provider = GeminiProvider(api_key="test-gemini-key")
         assert "?key=" not in provider._endpoint_url()

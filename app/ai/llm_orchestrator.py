@@ -342,7 +342,12 @@ def call_llm_with_fallback(
             return res
 
     # 4. Cloud Fallback (Gemini Provider if configured)
-    from app.config import GEMINI_FALLBACK_ENABLED
+    import app.config as cfg
+    cloud_fallback_enabled = (
+        bool(getattr(cfg, "CLOUD_USE_ENABLED", False))
+        and bool(getattr(cfg, "GEMINI_ENABLED", False))
+        and bool(getattr(cfg, "GEMINI_FALLBACK_ENABLED", False))
+    )
     is_oversized_err = last_err and any(
         kw in str(last_err).lower()
         for kw in ("context length", "exceeds", "too large", "oversized", "token limit")
@@ -359,9 +364,9 @@ def call_llm_with_fallback(
             "Local model inference failed. Cloud fallback is blocked because this request contains private context.",
             {"model_used": primary_model, "fallback_used": False, "privacy_blocked": True}
         )
-    elif GEMINI_FALLBACK_ENABLED:
+    elif cloud_fallback_enabled:
         try:
-            from gemini_provider import gemini_provider
+            from app.ai.gemini_provider import gemini_provider
             if gemini_provider.is_available:
                 user_msg = next((m["content"] for m in reversed(messages) if m.get("role") == "user"), "")
                 sys_msg = next((m["content"] for m in messages if m.get("role") == "system"), None)

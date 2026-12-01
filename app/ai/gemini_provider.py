@@ -15,11 +15,6 @@ import re
 from typing import Optional
 import httpx
 
-from app.config import (
-    GEMINI_ENABLED,
-    GEMINI_API_KEY,
-)
-
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
 
 logger = logging.getLogger("jarvis-gemini-provider")
@@ -87,6 +82,19 @@ _PRIVATE_CONTEXT_SIGNATURES = [
 _SENSITIVE_PATTERNS = _PRIVATE_CONTEXT_SIGNATURES
 
 
+def _is_cloud_gemini_enabled() -> tuple[bool, Optional[str]]:
+    """
+    Authoritative cloud and Gemini provider enablement check backed solely by app.config.
+    Module-level overrides cannot bypass authoritative app.config settings.
+    """
+    import app.config as cfg
+    if not bool(getattr(cfg, "CLOUD_USE_ENABLED", False)):
+        return False, "Cloud use is disabled (local-only mode active)."
+    if not bool(getattr(cfg, "GEMINI_ENABLED", False)):
+        return False, "Gemini cloud provider is disabled."
+    return True, None
+
+
 def check_cloud_transmission_authorization(
     combined_context: str,
     explicit_allow_private: bool = False,
@@ -102,12 +110,9 @@ def check_cloud_transmission_authorization(
     `_PRIVATE_CONTEXT_SIGNATURES` pattern matching acts as defense-in-depth secondary check.
     Unknown or ambiguous privacy classifications fail closed.
     """
-    import app.config as cfg
-    if not getattr(cfg, "CLOUD_USE_ENABLED", False):
-        return False, "Cloud use is disabled (local-only mode active)."
-
-    if not (getattr(cfg, "GEMINI_ENABLED", False) or GEMINI_ENABLED):
-        return False, "Gemini cloud provider is disabled."
+    enabled, disabled_reason = _is_cloud_gemini_enabled()
+    if not enabled:
+        return False, disabled_reason
 
     # Fail closed on unknown/non-public explicit privacy classification
     if privacy_classification is not None and privacy_classification.lower() not in ("public", "cloud_eligible"):
@@ -144,17 +149,19 @@ class GeminiProvider:
         model: Optional[str] = None,
         timeout_seconds: float = 15.0,
     ):
-        self.api_key = (api_key or GEMINI_API_KEY or "").strip()
+        import app.config as cfg
+        resolved_key = api_key if api_key is not None else getattr(cfg, "GEMINI_API_KEY", "")
+        self.api_key = (resolved_key or "").strip()
         self.model = model or GEMINI_MODEL or "gemini-2.5-flash"
         self.timeout = timeout_seconds
 
     @property
     def is_available(self) -> bool:
-        """True only if enabled, cloud use is enabled, and a valid API key is present."""
-        import app.config as cfg
-        if not getattr(cfg, "CLOUD_USE_ENABLED", False):
+        """True only if app.config enables cloud use and Gemini, and a valid API key is present."""
+        enabled, _ = _is_cloud_gemini_enabled()
+        if not enabled:
             return False
-        return bool(GEMINI_ENABLED and self.api_key)
+        return bool(self.api_key)
 
     def _build_payload(
         self,
@@ -199,6 +206,33 @@ class GeminiProvider:
     def _endpoint_url(self) -> str:
         return f"https://generativelanguage.googleapis.com/v1beta/models/{self.model}:generateContent"
 
+    def _authorize_request(
+        self,
+        prompt: str,
+        system_instruction: Optional[str] = None,
+        messages: Optional[list] = None,
+        local_only: Optional[bool] = False,
+        privacy_classification: Optional[str] = None,
+    ) -> bool:
+        """Verify authoritative config enablement, API key availability, and privacy policy."""
+        if not self.is_available:
+            logger.debug("[gemini] Provider is disabled or API key is not configured.")
+            return False
+
+        texts = [system_instruction or "", prompt or ""]
+        if messages:
+            texts.extend(m.get("content", "") for m in messages)
+        combined = "\n".join(texts)
+        authorized, reason = check_cloud_transmission_authorization(
+            combined,
+            local_only=local_only,
+            privacy_classification=privacy_classification,
+        )
+        if not authorized:
+            logger.warning(f"[gemini] {reason}")
+            return False
+        return True
+
     def generate_content(
         self,
         prompt: str,
@@ -208,22 +242,13 @@ class GeminiProvider:
         privacy_classification: Optional[str] = None,
     ) -> Optional[str]:
         """Synchronously query the Gemini REST API. Returns None on privacy violation or error."""
-        if not self.is_available:
-            logger.debug("[gemini] Provider is disabled or API key is not configured.")
-            return None
-
-        # Centralized cloud privacy authorization check
-        texts = [system_instruction or '', prompt or '']
-        if messages:
-            texts.extend(m.get('content', '') for m in messages)
-        combined = '\n'.join(texts)
-        authorized, reason = check_cloud_transmission_authorization(
-            combined,
+        if not self._authorize_request(
+            prompt,
+            system_instruction=system_instruction,
+            messages=messages,
             local_only=local_only,
             privacy_classification=privacy_classification,
-        )
-        if not authorized:
-            logger.warning(f"[gemini] {reason}")
+        ):
             return None
 
         url = self._endpoint_url()
@@ -256,22 +281,13 @@ class GeminiProvider:
         privacy_classification: Optional[str] = None,
     ) -> Optional[str]:
         """Asynchronously query the Gemini REST API. Returns None on privacy violation or error."""
-        if not self.is_available:
-            logger.debug("[gemini] Provider is disabled or API key is not configured.")
-            return None
-
-        # Centralized cloud privacy authorization check
-        texts = [system_instruction or '', prompt or '']
-        if messages:
-            texts.extend(m.get('content', '') for m in messages)
-        combined = '\n'.join(texts)
-        authorized, reason = check_cloud_transmission_authorization(
-            combined,
+        if not self._authorize_request(
+            prompt,
+            system_instruction=system_instruction,
+            messages=messages,
             local_only=local_only,
             privacy_classification=privacy_classification,
-        )
-        if not authorized:
-            logger.warning(f"[gemini] {reason}")
+        ):
             return None
 
         url = self._endpoint_url()

@@ -826,10 +826,12 @@ def test_legacy_sqlite_schema_compatibility():
         # 2. Open legacy database with UnifiedMemoryEngine
         with patch.dict(os.environ, {"JARVIS_DB_PATH": legacy_db_path}):
             engine = UnifiedMemoryEngine()
-            # Must auto-migrate columns
+            # Must auto-migrate columns and backfill user_id/subcategory
             item = engine.get_memory("leg_1")
             assert item is not None
             assert item.content == "Favorite color is cerulean blue"
+            assert item.user_id == "legacy_alice"
+            assert item.subcategory == "user_preferences"
 
             # Verify table now has all required columns
             check_conn = sqlite3.connect(legacy_db_path)
@@ -846,10 +848,13 @@ def test_legacy_sqlite_schema_compatibility():
             )
             assert new_item.user_id == "bob"
 
-            # Search finds both legacy and new memories
-            results = engine.search_memories(query="cerulean")
+            # Search finds migrated legacy memory under its backfilled principal and new memory under bob
+            results = engine.search_memories(query="cerulean", user_id="legacy_alice")
             assert len(results) == 1
             assert results[0].content == "Favorite color is cerulean blue"
+            bob_results = engine.search_memories(query="post-migration", user_id="bob")
+            assert len(bob_results) == 1
+            assert bob_results[0].content == "New memory post-migration"
     finally:
         if os.path.exists(legacy_db_path):
             try:
@@ -888,3 +893,107 @@ def test_failed_attachment_cleanup_retry_safety(isolated_document_store):
     # 3. Idempotent call on already-deleted file
     success_idempotent = cleanup_attachment_file(test_file)
     assert success_idempotent is True, "Cleanup on already-deleted file should be safely idempotent"
+
+
+# ── JAR-048: Authoritative Cloud Provider Authorization Policy ────────────────
+
+@pytest.mark.asyncio
+async def test_jar048_authoritative_cloud_config_cannot_be_bypassed():
+    """
+    JAR-048: app.config is the single authoritative source for cloud and Gemini enablement.
+    Module-level GEMINI_ENABLED overrides on app.ai.gemini_provider cannot bypass
+    authoritative disabled settings in app.config or private-memory restrictions.
+    Unauthorized requests must emit zero HTTP calls; authorized clean requests work.
+    """
+    from unittest.mock import AsyncMock
+    import app.config as cfg
+    import app.ai.gemini_provider as gp
+    from app.ai.gemini_provider import GeminiProvider, check_cloud_transmission_authorization
+    from app.ai.llm_orchestrator import call_llm_with_fallback
+
+    mock_resp = MagicMock()
+    mock_resp.status_code = 200
+    mock_resp.json.return_value = {
+        "candidates": [{"content": {"parts": [{"text": "Authorized cloud response"}]}}]
+    }
+
+    # Case 1: Global CLOUD_USE_ENABLED=False cannot be bypassed by module-level GEMINI_ENABLED=True
+    with patch.object(cfg, "CLOUD_USE_ENABLED", False), \
+         patch.object(cfg, "GEMINI_ENABLED", True), \
+         patch.object(cfg, "GEMINI_FALLBACK_ENABLED", True), \
+         patch.object(gp, "GEMINI_ENABLED", True, create=True), \
+         patch.object(gp.gemini_provider, "api_key", "synthetic-test-key"), \
+         patch("app.ai.llm_orchestrator._chat_call", side_effect=RuntimeError("Local Ollama down")), \
+         patch("httpx.Client.post", return_value=mock_resp) as mock_sync_post, \
+         patch("httpx.AsyncClient.post", new=AsyncMock(return_value=mock_resp)) as mock_async_post:
+        provider = GeminiProvider(api_key="synthetic-test-key")
+        assert provider.is_available is False
+        allowed, reason = check_cloud_transmission_authorization("What is 2+2?")
+        assert allowed is False
+        assert "cloud use is disabled" in reason.lower()
+        assert provider.generate_content("What is 2+2?") is None
+        assert await provider.async_generate_content("What is 2+2?") is None
+        with pytest.raises(RuntimeError):
+            call_llm_with_fallback([{"role": "user", "content": "What is 2+2?"}], local_only=False)
+        assert mock_sync_post.call_count == 0
+        assert mock_async_post.call_count == 0
+
+    # Case 2: Authoritative cfg.GEMINI_ENABLED=False cannot be bypassed by module-level GEMINI_ENABLED=True
+    with patch.object(cfg, "CLOUD_USE_ENABLED", True), \
+         patch.object(cfg, "GEMINI_ENABLED", False), \
+         patch.object(cfg, "GEMINI_FALLBACK_ENABLED", True), \
+         patch.object(gp, "GEMINI_ENABLED", True, create=True), \
+         patch.object(gp.gemini_provider, "api_key", "synthetic-test-key"), \
+         patch("app.ai.llm_orchestrator._chat_call", side_effect=RuntimeError("Local Ollama down")), \
+         patch("httpx.Client.post", return_value=mock_resp) as mock_sync_post, \
+         patch("httpx.AsyncClient.post", new=AsyncMock(return_value=mock_resp)) as mock_async_post:
+        provider = GeminiProvider(api_key="synthetic-test-key")
+        assert provider.is_available is False
+        allowed, reason = check_cloud_transmission_authorization("What is 2+2?")
+        assert allowed is False
+        assert "gemini cloud provider is disabled" in reason.lower()
+        assert provider.generate_content("What is 2+2?") is None
+        assert await provider.async_generate_content("What is 2+2?") is None
+        with pytest.raises(RuntimeError):
+            call_llm_with_fallback([{"role": "user", "content": "What is 2+2?"}], local_only=False)
+        assert mock_sync_post.call_count == 0
+        assert mock_async_post.call_count == 0
+
+    # Case 3: Private-memory and local_only restrictions remain blocked even when all cloud flags are enabled
+    with patch.object(cfg, "CLOUD_USE_ENABLED", True), \
+         patch.object(cfg, "GEMINI_ENABLED", True), \
+         patch.object(cfg, "GEMINI_FALLBACK_ENABLED", True), \
+         patch.object(gp, "GEMINI_ENABLED", True, create=True), \
+         patch.object(gp.gemini_provider, "api_key", "synthetic-test-key"), \
+         patch("app.ai.llm_orchestrator._chat_call", side_effect=RuntimeError("Local Ollama down")), \
+         patch("httpx.Client.post", return_value=mock_resp) as mock_sync_post, \
+         patch("httpx.AsyncClient.post", new=AsyncMock(return_value=mock_resp)) as mock_async_post:
+        provider = GeminiProvider(api_key="synthetic-test-key")
+        assert provider.is_available is True
+        assert provider.generate_content("What is 2+2?", local_only=True) is None
+        assert await provider.async_generate_content("What is 2+2?", local_only=None) is None
+        assert provider.generate_content("# Recalled Facts\nSecret note", local_only=False) is None
+        fb_resp = call_llm_with_fallback([{"role": "user", "content": "What is my secret?"}], local_only=True)
+        assert fb_resp.meta.get("privacy_blocked") is True
+        assert fb_resp.meta.get("fallback_used") is False
+        assert mock_sync_post.call_count == 0
+        assert mock_async_post.call_count == 0
+
+    # Case 4: Legitimate authorized clean requests succeed across sync, async, and orchestrator fallback
+    with patch.object(cfg, "CLOUD_USE_ENABLED", True), \
+         patch.object(cfg, "GEMINI_ENABLED", True), \
+         patch.object(cfg, "GEMINI_FALLBACK_ENABLED", True), \
+         patch.object(gp.gemini_provider, "api_key", "synthetic-test-key"), \
+         patch("app.ai.llm_orchestrator._chat_call", side_effect=RuntimeError("Local Ollama down")), \
+         patch("httpx.Client.post", return_value=mock_resp) as mock_sync_post, \
+         patch("httpx.AsyncClient.post", new=AsyncMock(return_value=mock_resp)) as mock_async_post:
+        provider = GeminiProvider(api_key="synthetic-test-key")
+        assert provider.is_available is True
+        assert provider.generate_content("What is the speed of light?", local_only=False) == "Authorized cloud response"
+        assert await provider.async_generate_content("What is the speed of light?", local_only=False) == "Authorized cloud response"
+        fb_resp = call_llm_with_fallback([{"role": "user", "content": "What is the speed of light?"}], local_only=False)
+        assert str(fb_resp) == "Authorized cloud response"
+        assert fb_resp.meta.get("model_used") == "gemini"
+        assert fb_resp.meta.get("fallback_used") is True
+        assert mock_sync_post.call_count == 2  # direct generate_content + orchestrator fallback
+        assert mock_async_post.call_count == 1
