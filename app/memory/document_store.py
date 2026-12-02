@@ -592,4 +592,3 @@ def cleanup_attachment_file(file_path: str) -> bool:
     except OSError as e:
         logger.warning(f"[document_store] Could not remove attachment file {file_path}: {e}")
         return False
-

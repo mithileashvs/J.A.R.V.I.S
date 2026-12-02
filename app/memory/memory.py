@@ -540,14 +540,14 @@ def purge_all_user_data(
     """
     Comprehensive user data purge for account deletion, GDPR/privacy requests, or isolated test teardowns (JAR-016, JAR-041, JAR-046).
     Atomically removes conversations, notes, unified memories, and attachments.
-    
+
     SECURITY INVARIANT (JAR-046):
     Requires explicit cryptographic confirmation issued through request_purge_confirmation()
     AND explicitly approved through approve_purge_confirmation() by the authenticated principal.
     Merely generating a token does NOT authorize deletion; unapproved tokens are strictly rejected.
     Consumed tokens are invalidated to prevent concurrent or replay attacks.
     Predictable confirmation tokens (such as 'CONFIRM_PURGE_<user_id>') are strictly rejected.
-    
+
     PHYSICAL ERASURE NOTICE:
     SQLite transactional rollback applies to database rows only; physically deleted files on disk
     cannot be restored via SQLite rollback. Multi-table SQL records commit first under BEGIN IMMEDIATE;

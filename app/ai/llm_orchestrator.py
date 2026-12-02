@@ -25,7 +25,7 @@ test_phase3.py already mocks `ollama.chat` for intent_router.classify.
 
 import logging
 from dataclasses import dataclass
-from typing import Callable, Optional
+from typing import Any, Callable, Optional
 
 from app.ai.ollama_options import get_ollama_client, get_ollama_options, DEFAULT_KEEP_ALIVE
 from app.config import ALLOW_HEAVY_FALLBACK, TEXT_MODEL

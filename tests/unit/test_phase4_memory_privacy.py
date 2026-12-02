@@ -22,7 +22,7 @@ import pytest
 from unittest.mock import patch, MagicMock
 
 import app.memory.unified_memory as um
-from app.memory.unified_memory import UnifiedMemoryEngine, MemoryCategory, MemorySubcategory
+from app.memory.unified_memory import UnifiedMemoryEngine, MemoryCategory
 from app.memory import memory
 from app.memory import document_store
 import app.conversation.turn_helpers as th
@@ -503,7 +503,7 @@ def test_jar046_destructive_deletion_authorization_lifecycle(isolated_memory_eng
     time.sleep(0.02)
     # Expired token cannot be approved or consumed
     assert approve_purge_confirmation(cid_expired, principal_id="user:alice") is False
-    with pytest.raises(PermissionError) as exc_exp:
+    with pytest.raises(PermissionError):
         purge_all_user_data(user_id="alice", confirmation_id=cid_expired, principal_id="user:alice")
 
 
@@ -713,8 +713,7 @@ def test_cloud_privacy_arbitrary_synthetic_facts_and_mocked_payload_inspection(i
     """
     engine, _ = isolated_memory_engine
     import app.config as cfg
-    from app.ai.gemini_provider import check_cloud_transmission_authorization, gemini_provider
-    from app.ai.llm_orchestrator import call_llm_with_fallback
+    from app.ai.gemini_provider import check_cloud_transmission_authorization
     from app.pipeline import _ask_ollama_impl
 
     # 1. Seed an arbitrary synthetic fact with no privacy keywords or headers
