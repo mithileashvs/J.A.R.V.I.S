@@ -64,11 +64,25 @@ def reset_state():
 @pytest.mark.asyncio
 async def test_workflow_a_text_desktop_action():
     """Text action -> validation -> confirm -> approved -> process checked."""
-    # 1. Request open_application
+    sess_id = "sess_desktop_notepad_01"
+    owner_principal = "desktop:loopback"
+
+    # Negative check: unowned confirmation fails closed when resolved without principal/session
+    res_unowned = await tool_registry.run_tool(
+        "open_application",
+        {"app_name": "notepad"},
+        operation_id="op_desktop_notepad_unowned",
+    )
+    assert res_unowned["status"] == "pending_confirmation"
+    assert permission_manager.resolve_confirmation(res_unowned["confirmation_id"], approved=True) is None
+
+    # 1. Request open_application with explicit desktop principal and session binding
     res1 = await tool_registry.run_tool(
         "open_application",
         {"app_name": "notepad"},
         operation_id="op_desktop_notepad_01",
+        session_id=sess_id,
+        principal_id=owner_principal,
     )
     assert res1["status"] == "pending_confirmation"
     cid = res1["confirmation_id"]
@@ -78,17 +92,36 @@ async def test_workflow_a_text_desktop_action():
     act = action_lifecycle.get_action(act_id)
     assert act.state == ActionState.AWAITING_CONFIRMATION
 
-    # 2. User approves confirmation
-    conf = permission_manager.resolve_confirmation(cid, approved=True)
+    # 2. Authorized desktop principal approves confirmation with matching session binding
+    conf = permission_manager.resolve_confirmation(
+        cid,
+        approved=True,
+        session_id=sess_id,
+        principal_id=owner_principal,
+    )
+    assert conf is not None
     assert conf.approved is True
 
-    # 3. Simulate execution resolution
+    # Replay attempt must fail closed
+    assert (
+        permission_manager.resolve_confirmation(
+            cid,
+            approved=True,
+            session_id=sess_id,
+            principal_id=owner_principal,
+        )
+        is None
+    )
+
+    # 3. Simulate execution resolution with matching ownership binding
     res2 = await tool_registry.run_tool(
         "open_application",
         {"app_name": "notepad"},
         auto_approved=True,
         action_id=act_id,
         operation_id="op_desktop_notepad_01",
+        session_id=sess_id,
+        principal_id=owner_principal,
     )
     assert res2["status"] == "ok"
     # Action transitioned to SUCCEEDED

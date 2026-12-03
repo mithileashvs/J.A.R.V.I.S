@@ -18,6 +18,7 @@
         android:label="J.A.R.V.I.S. Companion"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
+        android:allowBackup="false"
         android:usesCleartextTraffic="false">
         <activity
             android:name=".MainActivity"

@@ -20,6 +20,15 @@ from tests.golden.harness import execute_case
 CASES_DIR = Path(__file__).resolve().parent / "cases"
 
 
+@pytest.fixture(scope="module", autouse=True)
+def _reset_response_catalogue_rotation():
+    """Isolate golden response-variant rotation from prior tests in the same Python process."""
+    from app.ai import responses
+    responses._last_used_indices.clear()
+    yield
+    responses._last_used_indices.clear()
+
+
 def load_all_cases() -> List[Dict[str, Any]]:
     """Load all JSON test cases across all categories."""
     cases = []

@@ -5,8 +5,10 @@ app/api/sessions.py - Session and History Management Endpoints.
 import re
 from typing import Optional
 
-from fastapi import APIRouter, HTTPException, Response
+from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, Field
+
+from app.core.network_security import authorize_session_request, resolve_request_principal
 
 try:
     from app.memory import (
@@ -44,41 +46,84 @@ class ClearRequest(BaseModel):
 
 
 @router.get("/history")
-async def history(session_id: Optional[str] = None, limit: int = 50):
+async def history(session_id: Optional[str] = None, limit: int = 50, request: Request = None):
+    info = resolve_request_principal(request) if request else {"authenticated": True, "principal_id": "desktop:loopback"}
+    if not info["authenticated"]:
+        raise HTTPException(status_code=401, detail="Authentication required.")
+
     try:
         safe_limit = validate_history_limit(limit, default=50, min_limit=1, max_limit=100)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     if session_id:
+        if request is not None:
+            allowed, _, reason = authorize_session_request(request, session_id, required_scope="sessions")
+            if not allowed:
+                raise HTTPException(status_code=403, detail=f"Session history access denied ({reason}).")
         messages = get_history(session_id, limit=safe_limit)
     else:
         messages = get_all_history(limit=safe_limit)
+        if request is not None and info["principal_id"] != "desktop:loopback":
+            filtered = []
+            for m in messages:
+                sess = m.get("session_id")
+                if not sess:
+                    continue
+                allowed, _, _ = authorize_session_request(request, sess, required_scope="sessions")
+                if allowed:
+                    filtered.append(m)
+            messages = filtered
     return {"messages": messages, "count": len(messages)}
 
 
 @router.get("/sessions")
-async def sessions():
-    return {"sessions": list_sessions()}
+async def sessions(request: Request = None):
+    info = resolve_request_principal(request) if request else {"authenticated": True, "principal_id": "desktop:loopback"}
+    if not info["authenticated"]:
+        raise HTTPException(status_code=401, detail="Authentication required.")
+    all_sessions = list_sessions()
+    if request is not None and info["principal_id"] != "desktop:loopback":
+        all_sessions = [
+            s for s in all_sessions
+            if s.get("session_id") and authorize_session_request(request, s["session_id"], required_scope="sessions")[0]
+        ]
+    return {"sessions": all_sessions}
 
 
 @router.get("/sessions/previous")
-async def sessions_previous(exclude_session_id: Optional[str] = None, limit: int = 50):
+async def sessions_previous(exclude_session_id: Optional[str] = None, limit: int = 50, request: Request = None):
     """Chat History popup data source. Reuses the existing sessions/
     conversations tables — no new storage. `exclude_session_id` is the
     frontend's own live sessionId, so the CURRENT conversation (already
     shown in the right-side Chats panel) never appears twice."""
+    info = resolve_request_principal(request) if request else {"authenticated": True, "principal_id": "desktop:loopback"}
+    if not info["authenticated"]:
+        raise HTTPException(status_code=401, detail="Authentication required.")
     try:
         safe_limit = validate_history_limit(limit, default=50, min_limit=1, max_limit=100)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
-    return {"sessions": list_previous_sessions(exclude_session_id=exclude_session_id, limit=safe_limit)}
+    prev = list_previous_sessions(exclude_session_id=exclude_session_id, limit=safe_limit)
+    if request is not None and info["principal_id"] != "desktop:loopback":
+        prev = [
+            s for s in prev
+            if s.get("session_id") and authorize_session_request(request, s["session_id"], required_scope="sessions")[0]
+        ]
+    return {"sessions": prev}
 
 
 @router.get("/sessions/{session_id}/export")
-async def export_session(session_id: str):
+async def export_session(session_id: str, request: Request = None):
     """Download a session's full history as a readable .md transcript
     (memory.export_session_markdown) — a real, keepable record of a
     conversation, not just something stuck in the sqlite file."""
+    info = resolve_request_principal(request) if request else {"authenticated": True, "principal_id": "desktop:loopback"}
+    if not info["authenticated"]:
+        raise HTTPException(status_code=401, detail="Authentication required.")
+    if request is not None:
+        allowed, _, reason = authorize_session_request(request, session_id, required_scope="sessions")
+        if not allowed:
+            raise HTTPException(status_code=403, detail=f"Session export denied ({reason}).")
     markdown = export_session_markdown(session_id)
     if markdown is None:
         raise HTTPException(status_code=404, detail=f"No session found with id '{session_id}'")
@@ -90,8 +135,15 @@ async def export_session(session_id: str):
 
 
 @router.get("/sessions/{session_id}/research/report")
-async def export_research_report(session_id: str):
+async def export_research_report(session_id: str, request: Request = None):
     """Download the latest structured research report for this session."""
+    info = resolve_request_principal(request) if request else {"authenticated": True, "principal_id": "desktop:loopback"}
+    if not info["authenticated"]:
+        raise HTTPException(status_code=401, detail="Authentication required.")
+    if request is not None:
+        allowed, _, reason = authorize_session_request(request, session_id, required_scope="sessions")
+        if not allowed:
+            raise HTTPException(status_code=403, detail=f"Session research export denied ({reason}).")
     session_data = research_engine.get_session_research(session_id)
     if not session_data or not session_data.get("report_markdown"):
         raise HTTPException(status_code=404, detail=f"No research report found for session '{session_id}'")
@@ -104,13 +156,17 @@ async def export_research_report(session_id: str):
 
 
 @router.post("/sessions/clear")
-async def clear_history(request: ClearRequest):
+async def clear_history(request: ClearRequest, http_req: Request = None):
     """Deletes the named session's own stored messages (a real,
     permanent clear for that conversation) and nothing else.
     """
     clean_sess = request.session_id.strip()
     if not clean_sess:
         raise HTTPException(status_code=400, detail="session_id cannot be empty")
+    if http_req is not None:
+        allowed, _, reason = authorize_session_request(http_req, clean_sess, required_scope="sessions")
+        if not allowed:
+            raise HTTPException(status_code=403, detail=f"Session clear denied ({reason}).")
     clear_session_history(clean_sess)
     log_event("clear", f"History cleared for session {clean_sess}")
     return {

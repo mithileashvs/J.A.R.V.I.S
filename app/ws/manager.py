@@ -55,30 +55,58 @@ class ConnectionManager:
         if not session_id or not principal_id:
             return False
 
-        # First claim on an unowned session
-        if session_id not in self._session_owners:
-            return True
+        from app.core import device_trust
 
-        owner = self._session_owners[session_id]
-        if owner == principal_id:
-            return True
+        # Revoked companion devices fail closed unconditionally
+        dev_id = device_trust.extract_device_id_from_principal(principal_id)
+        if dev_id and device_trust.is_device_revoked(dev_id):
+            return False
 
-        # Check explicit companion synchronization
+        # Explicit per-session grant (in-memory or SQLite)
         authorized = self._session_authorized_principals.get(session_id, set())
-        if principal_id in authorized:
+        if principal_id in authorized or device_trust.has_explicit_session_grant(session_id, principal_id):
             return True
 
-        # Desktop loopback and authorized mobile companion share synchronization scope
-        if owner == "desktop:loopback" and principal_id.startswith("device:companion"):
-            return True
-        if owner.startswith("device:companion") and principal_id == "desktop:loopback":
-            return True
+        # Determine session owner (in-memory first, then SQLite registry)
+        owner = self._session_owners.get(session_id)
+        target_isolated = False
+        if not owner:
+            db_owner = device_trust.get_session_owner(session_id)
+            if db_owner:
+                owner, target_isolated = db_owner
 
-        return False
+        # First claim on an unowned session
+        if not owner:
+            ok, _ = device_trust.check_principal_device_policy(principal_id)
+            return ok
+
+        ok, _ = device_trust.check_principal_device_policy(
+            principal_id,
+            target_owner=owner,
+            session_id=session_id,
+            target_isolated=target_isolated,
+        )
+        return ok
 
     def authorize_companion(self, session_id: str, companion_principal: str):
         """Explicitly authorize a paired companion device to access a session."""
         self._session_authorized_principals.setdefault(session_id, set()).add(companion_principal)
+
+    async def disconnect_principal(self, principal_id: str, reason: str = "Device access revoked") -> int:
+        """Immediately close all active WebSockets bound to the given principal."""
+        targets = [
+            ws for ws in list(self.active)
+            if self._connection_principals.get(ws) == principal_id
+        ]
+        closed = 0
+        for ws in targets:
+            try:
+                await ws.close(code=4403, reason=reason)
+            except Exception:
+                pass
+            self.disconnect(ws)
+            closed += 1
+        return closed
 
     async def connect(self, ws: WebSocket, session_id: Optional[str] = None, principal_id: Optional[str] = None):
         try:

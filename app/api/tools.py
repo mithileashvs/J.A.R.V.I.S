@@ -32,7 +32,7 @@ except ImportError:
     from memory import log_event
 
 from app.ws.manager import manager
-from app.core.network_security import _is_loopback_connection
+from app.core.network_security import authorize_session_request, resolve_request_principal
 
 router = APIRouter(tags=["tools"])
 
@@ -41,6 +41,7 @@ class RunToolRequest(BaseModel):
     tool: str = Field(..., max_length=128)
     args: dict = Field(default_factory=dict)
     operation_id: Optional[str] = Field(default=None, max_length=128)
+    session_id: Optional[str] = Field(default=None, max_length=128)
 
 
 class ResolveConfirmationRequest(BaseModel):
@@ -70,8 +71,16 @@ async def list_tools():
 
 
 @router.post("/tools/cancel_pending")
-async def cancel_pending_tools():
+async def cancel_pending_tools(request: Request = None):
     """Cancel and clear any pending confirmations immediately (Emergency Stop)."""
+    info = resolve_request_principal(request) if request else {"authenticated": True, "principal_id": "desktop:loopback"}
+    if not info["authenticated"]:
+        raise HTTPException(status_code=401, detail="Authentication required.")
+
+    principal_id = info["principal_id"]
+    if principal_id != "desktop:loopback":
+        raise HTTPException(status_code=403, detail="Global emergency stop is restricted to desktop operator.")
+
     # Cancel pending action records in action_lifecycle
     for cid in list(permission_manager._pending.keys()):
         act_rec = action_lifecycle.get_by_confirmation_id(cid)
@@ -98,13 +107,32 @@ async def cancel_pending_tools():
 
 
 @router.post("/tools/run")
-async def run_tool_endpoint(request: RunToolRequest):
+async def run_tool_endpoint(request: RunToolRequest, http_req: Request = None):
     """
     Run a tool through the permission-aware registry. SAFE tools run
     immediately; CONFIRM tools return pending_confirmation and must be
     resolved via /confirmations/{id} before they actually execute;
     BLOCKED tools never run.
     """
+    info = resolve_request_principal(http_req) if http_req else {"authenticated": True, "principal_id": "desktop:loopback"}
+    if not info["authenticated"]:
+        raise HTTPException(status_code=401, detail="Authentication required.")
+    principal_id = info["principal_id"] or "desktop:loopback"
+    if getattr(request, "session_id", None):
+        allowed, _, reason = authorize_session_request(http_req, request.session_id, register_if_new=True)
+        if not allowed:
+            raise HTTPException(status_code=403, detail=f"Session access denied ({reason}).")
+
+    from app.core import device_trust
+    if request.operation_id:
+        idem_state, cached = device_trust.begin_idempotent_request(
+            principal_id, "/tools/run", request.operation_id
+        )
+        if idem_state == "completed" and cached is not None:
+            return {**cached, "idempotent_replay": True}
+        if idem_state == "in_flight":
+            raise HTTPException(status_code=409, detail="Duplicate operation_id is currently executing.")
+
     await state_manager.set_state(JarvisState.EXECUTING, manager.broadcast)
     try:
         result = await tool_registry.run_tool(
@@ -112,9 +140,17 @@ async def run_tool_endpoint(request: RunToolRequest):
             request.args,
             broadcast=manager.broadcast,
             operation_id=request.operation_id,
+            session_id=request.session_id,
+            principal_id=principal_id,
         )
         log_event("tool_run", f"{request.tool} -> {result.get('status')}")
+        if request.operation_id:
+            device_trust.complete_idempotent_request(principal_id, "/tools/run", request.operation_id, result)
         return result
+    except Exception:
+        if request.operation_id:
+            device_trust.abort_idempotent_request(principal_id, "/tools/run", request.operation_id)
+        raise
     finally:
         await state_manager.set_state(JarvisState.IDLE, manager.broadcast, force=True)
 
@@ -122,11 +158,16 @@ async def run_tool_endpoint(request: RunToolRequest):
 @router.get("/confirmations/pending")
 async def list_pending_confirmations(request: Request = None, session_id: Optional[str] = None):
     """List all currently pending, unresolved confirmations scoped to session and principal."""
+    info = resolve_request_principal(request) if request else {"authenticated": True, "principal_id": "desktop:loopback"}
+    if not info["authenticated"]:
+        raise HTTPException(status_code=401, detail="Authentication required.")
     eff_session = session_id or (request.headers.get("X-Session-ID") if request else None) or (request.query_params.get("session_id") if request else None)
-    device_id = (request.headers.get("X-Jarvis-Device-ID") if request else None) or (request.headers.get("X-Client-ID") if request else None)
-    client_host = getattr(request.client, "host", "") if request and request.client else ""
-    is_loopback = _is_loopback_connection(client_host, request.headers.get("x-forwarded-for", "") if request else "")
-    principal_id = "desktop:loopback" if is_loopback else (f"device:companion:{device_id}" if device_id else "device:companion")
+    principal_id = info["principal_id"] or "device:companion"
+
+    if eff_session and request is not None:
+        allowed, _, reason = authorize_session_request(request, eff_session, required_scope="tools:confirm")
+        if not allowed:
+            raise HTTPException(status_code=403, detail=f"Unauthorized confirmation listing ({reason}).")
 
     pending = permission_manager.list_pending(session_id=eff_session, principal_id=principal_id)
     return {
@@ -137,7 +178,9 @@ async def list_pending_confirmations(request: Request = None, session_id: Option
                 "args": c.args,
                 "reason": c.reason,
                 "session_id": c.session_id,
+                "fingerprint": c.fingerprint,
                 "created_at": c.created_at.isoformat(),
+                "expires_at": c.expires_at.isoformat() if c.expires_at else None,
             }
             for c in pending
         ]
@@ -152,13 +195,14 @@ async def resolve_confirmation_endpoint(
 ):
     """
     User's Allow/Deny response to a pending tool confirmation.
-    Enforces ownership validation, expiry, single-use, and permission re-checks.
+    Enforces ownership validation, device revocation, expiry, single-use, and permission re-checks.
     """
+    info = resolve_request_principal(http_req) if http_req else {"authenticated": True, "principal_id": "desktop:loopback"}
+    if not info["authenticated"]:
+        raise HTTPException(status_code=401, detail="Authentication required or device revoked.")
+
     eff_session = request.session_id or (http_req.headers.get("X-Session-ID") if http_req else None) or (http_req.query_params.get("session_id") if http_req else None)
-    device_id = (http_req.headers.get("X-Jarvis-Device-ID") if http_req else None) or (http_req.headers.get("X-Client-ID") if http_req else None)
-    client_host = getattr(http_req.client, "host", "") if http_req and http_req.client else ""
-    is_loopback = _is_loopback_connection(client_host, http_req.headers.get("x-forwarded-for", "") if http_req else "")
-    principal_id = "desktop:loopback" if is_loopback else (f"device:companion:{device_id}" if device_id else "device:companion")
+    principal_id = info["principal_id"] or "device:companion"
 
     confirmation = permission_manager.resolve_confirmation(
         confirmation_id,
@@ -193,6 +237,19 @@ async def resolve_confirmation_endpoint(
     result = {"id": confirmation_id, "tool": confirmation.tool_name, "approved": request.approved}
 
     if request.approved:
+        # Final revocation recheck immediately before authorized execution (JAR-057)
+        from app.core import device_trust
+        for cand_p in (principal_id, confirmation.principal_id):
+            d_id = device_trust.extract_device_id_from_principal(cand_p)
+            if d_id and device_trust.is_device_revoked(d_id):
+                if action_rec:
+                    action_lifecycle.transition(
+                        action_rec.action_id,
+                        ActionState.CANCELLED,
+                        detail=f"Device '{d_id}' revoked before execution",
+                    )
+                raise HTTPException(status_code=401, detail="Device credential revoked before execution.")
+
         await state_manager.set_state(JarvisState.EXECUTING, manager.broadcast)
         try:
             run_result = await tool_registry.run_tool(
@@ -202,6 +259,8 @@ async def resolve_confirmation_endpoint(
                 auto_approved=True,
                 action_id=action_rec.action_id if action_rec else None,
                 operation_id=action_rec.operation_id if action_rec else None,
+                session_id=confirmation.session_id or eff_session,
+                principal_id=confirmation.principal_id or principal_id,
             )
             result["execution"] = run_result
         finally:
@@ -218,15 +277,44 @@ async def resolve_confirmation_endpoint(
 
 
 @router.get("/tools/audit")
-async def get_tools_audit(limit: int = 50, tool: Optional[str] = None):
-    """Retrieve the recent tool action audit log with sensitive parameters redacted."""
-    return {"audit_log": action_lifecycle.get_audit_trail(limit=limit, tool_name=tool)}
+async def get_tools_audit(limit: int = 50, tool: Optional[str] = None, request: Request = None):
+    """Retrieve the recent tool action audit log with sensitive parameters redacted and principal scoped."""
+    info = resolve_request_principal(request) if request else {"authenticated": True, "principal_id": "desktop:loopback"}
+    if not info["authenticated"]:
+        raise HTTPException(status_code=401, detail="Authentication required.")
+    trail = action_lifecycle.get_audit_trail(limit=limit, tool_name=tool)
+    caller = info["principal_id"]
+    if caller != "desktop:loopback":
+        from app.core import device_trust
+        filtered = []
+        for entry in trail:
+            sess = entry.get("session_id")
+            if sess:
+                allowed, _, _ = authorize_session_request(request, sess)
+                if not allowed:
+                    continue
+            else:
+                ok, _ = device_trust.check_principal_device_policy(caller, target_owner="desktop:loopback")
+                if not ok:
+                    continue
+            filtered.append(entry)
+        trail = filtered
+    return {"audit_log": trail}
 
 
 @router.get("/tools/actions/{action_id}")
-async def get_tool_action(action_id: str):
+async def get_tool_action(action_id: str, request: Request = None):
     """Retrieve full lifecycle history of a specific tool execution action."""
+    info = resolve_request_principal(request) if request else {"authenticated": True, "principal_id": "desktop:loopback"}
+    if not info["authenticated"]:
+        raise HTTPException(status_code=401, detail="Authentication required.")
     rec = action_lifecycle.get_action(action_id)
     if not rec:
         raise HTTPException(status_code=404, detail=f"Action '{action_id}' not found")
-    return rec.to_dict()
+    data = rec.to_dict()
+    caller = info["principal_id"]
+    if caller != "desktop:loopback" and data.get("session_id"):
+        allowed, _, reason = authorize_session_request(request, data.get("session_id"))
+        if not allowed:
+            raise HTTPException(status_code=403, detail=f"Action access denied ({reason}).")
+    return data

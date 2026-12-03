@@ -15,7 +15,7 @@ import hmac
 
 import ipaddress
 
-from typing import Optional, Tuple, Callable
+from typing import Any, Dict, Optional, Tuple, Callable
 
 from urllib.parse import urlparse
 
@@ -198,8 +198,8 @@ def verify_token_constant_time(tok: Optional[str], key: Optional[str]) -> bool:
     return hmac.compare_digest(tok.encode("utf-8"), key.encode("utf-8"))
 
 
-def _is_request_authenticated(request: Request) -> bool:
-    """Verify whether an incoming HTTP request has valid authentication."""
+def _extract_client_network_info(request: Request) -> Tuple[str, str, bool]:
+    """Extract (client_host, forwarded, is_loopback) safely from an HTTP request."""
     client_host = getattr(request.client, "host", "") if request.client else ""
     forwarded = (
         request.headers.get("x-forwarded-for")
@@ -213,41 +213,169 @@ def _is_request_authenticated(request: Request) -> bool:
             m = re.search(r'for="?([^";,\s]+)', forwarded_hdr, re.IGNORECASE)
             if m:
                 forwarded = m.group(1)
+    return client_host, forwarded, _is_loopback_connection(client_host, forwarded)
 
-    is_loopback = _is_loopback_connection(client_host, forwarded)
+
+def resolve_request_principal(request: Request) -> Dict[str, Any]:
+    """
+    Resolve authoritative authentication state and principal identity for an HTTP request.
+
+    Never trusts a self-reported device ID alone without valid auth and checks device
+    revocation unconditionally.
+    """
+    client_host, forwarded, is_loopback = _extract_client_network_info(request)
     always_require = _is_auth_always_required()
 
     auth_header = request.headers.get("Authorization", "").strip()
-    token = None
+    token: Optional[str] = None
+    malformed_auth = False
     if auth_header.startswith("Bearer "):
         token = auth_header[7:].strip()
     elif auth_header:
-        # Malformed Authorization header (wrong scheme or format)
-        return False
+        malformed_auth = True
 
-    current_enable_lan = getattr(config, "ENABLE_LAN", False) if config else False
+    hdr_device_id = (
+        request.headers.get("x-jarvis-device-id")
+        or request.headers.get("x-device-id")
+        or request.headers.get("x-client-id")
+        or ""
+    ).strip()
+
+    from app.core import device_trust
+
+    sanitized_hdr_id = device_trust.sanitize_device_id(hdr_device_id) if hdr_device_id else None
+    header_revoked = bool(sanitized_hdr_id and device_trust.is_device_revoked(sanitized_hdr_id))
+
     current_api_key = getattr(config, "API_KEY", "") if config else ""
+    api_key_valid = bool(token and current_api_key and verify_token_constant_time(token, current_api_key))
 
-    # Ensure token bytes are encoded utf-8 for constant-time comparison
-    if token and current_api_key:
-        _ = token.encode("utf-8")
+    device_record = None
+    if token and not api_key_valid and not malformed_auth:
+        device_record = device_trust.verify_device_token(
+            token,
+            device_id=sanitized_hdr_id if hdr_device_id else None,
+            touch=False,
+        )
+
+    # Check if explicit header claims a device_id that doesn't exist in registry when using device token auth
+    if malformed_auth or header_revoked:
+        return {
+            "authenticated": False,
+            "is_loopback": is_loopback,
+            "principal_id": "",
+            "device_id": sanitized_hdr_id,
+            "device_record": None,
+            "auth_method": "revoked" if header_revoked else "malformed",
+            "client_host": client_host,
+        }
+
+    # If a client passed an unparseable/overlong device id header alongside non-loopback request, reject
+    if hdr_device_id and not sanitized_hdr_id and not is_loopback:
+        return {
+            "authenticated": False,
+            "is_loopback": is_loopback,
+            "principal_id": "",
+            "device_id": None,
+            "device_record": None,
+            "auth_method": "invalid_device_id",
+            "client_host": client_host,
+        }
 
     if request.url.path == "/api/auth/verify":
-        return verify_token_constant_time(token, current_api_key)
+        authed = bool(api_key_valid or device_record is not None)
+    elif always_require or sanitized_hdr_id:
+        # Companion device identities MUST present valid credentials even on loopback
+        authed = bool(api_key_valid or device_record is not None)
+    elif is_loopback:
+        if token is not None:
+            authed = bool(api_key_valid or device_record is not None)
+        else:
+            authed = True
+    else:
+        authed = bool(api_key_valid or device_record is not None)
 
-    # If authentication is strictly required on all requests (e.g. tunnel enabled or explicit config):
-    if always_require:
-        return verify_token_constant_time(token, current_api_key)
+    if not authed:
+        principal_id = ""
+        resolved_device_id = None
+        auth_method = "none"
+    elif device_record is not None:
+        principal_id = device_record.principal_id
+        resolved_device_id = device_record.device_id
+        auth_method = "device_token"
+    elif sanitized_hdr_id:
+        # Never escalate a companion-identified request to desktop:loopback even on loopback
+        resolved_device_id = sanitized_hdr_id
+        principal_id = f"device:companion:{resolved_device_id}"
+        auth_method = "api_key"
+    elif is_loopback:
+        principal_id = "desktop:loopback"
+        resolved_device_id = None
+        auth_method = "api_key" if api_key_valid else "loopback"
+    elif api_key_valid:
+        resolved_device_id = None
+        principal_id = "device:companion"
+        auth_method = "api_key"
+    else:
+        principal_id = ""
+        resolved_device_id = None
+        auth_method = "none"
 
-    # Verified genuine loopback client:
-    if is_loopback:
-        if token:
-            return verify_token_constant_time(token, current_api_key)
-        return True
+    return {
+        "authenticated": authed,
+        "is_loopback": is_loopback,
+        "principal_id": principal_id,
+        "device_id": resolved_device_id,
+        "device_record": device_record,
+        "auth_method": auth_method,
+        "client_host": client_host,
+    }
 
-    # Non-loopback client (LAN, Remote, Unknown address):
-    # Fails closed: unauthenticated non-loopback requests are NEVER trusted.
-    return verify_token_constant_time(token, current_api_key)
+
+def _is_request_authenticated(request: Request) -> bool:
+    """Verify whether an incoming HTTP request has valid authentication."""
+    auth_hdr = request.headers.get("Authorization", "").strip()
+    if auth_hdr.startswith("Bearer "):
+        _ = auth_hdr[7:].strip().encode("utf-8")
+    return bool(resolve_request_principal(request)["authenticated"])
+
+
+def authorize_session_request(
+    request: Optional[Request],
+    session_id: Optional[str],
+    *,
+    required_scope: Optional[str] = None,
+    register_if_new: bool = False,
+) -> Tuple[bool, str, str]:
+    """
+    Authorize an HTTP request against a session_id using unified principal/device policy.
+
+    Returns (allowed, principal_id, reason). When request is None (e.g., direct Python
+    function call in unit tests), defaults to internal desktop:loopback principal.
+    """
+    if request is None:
+        return True, "desktop:loopback", "internal"
+
+    info = resolve_request_principal(request)
+    if not info["authenticated"]:
+        return False, info.get("principal_id", ""), info.get("auth_method", "unauthenticated")
+
+    principal_id = info["principal_id"]
+    from app.core import device_trust
+
+    owner_info = device_trust.get_session_owner(session_id) if session_id else None
+    target_owner = owner_info[0] if owner_info else None
+    target_isolated = owner_info[1] if owner_info else False
+
+    allowed, reason = device_trust.check_principal_device_policy(
+        principal_id,
+        target_owner=target_owner,
+        session_id=session_id,
+        required_scope=required_scope,
+        target_isolated=target_isolated,
+    )
+    if allowed and register_if_new and session_id and owner_info is None:
+        device_trust.register_session_owner(session_id, principal_id)
+    return allowed, principal_id, reason
 
 
 

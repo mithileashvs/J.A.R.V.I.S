@@ -367,6 +367,8 @@ class ChatRequest(BaseModel):
     message: str = Field(..., max_length=8000)
     session_id: Optional[str] = Field(default=None, max_length=128)
     user_id: Optional[str] = Field(default="default_user", max_length=128)
+    principal_id: Optional[str] = Field(default=None, max_length=128)
+    request_id: Optional[str] = Field(default=None, max_length=128)
     # Used by agent.py's backend_bridge_llm.py: a voice turn already
     # saves+broadcasts the user's utterance itself (the moment STT
     # finalizes it, before this request is even made)

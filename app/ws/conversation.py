@@ -58,6 +58,20 @@ async def websocket_conversation(websocket: WebSocket):
     always_require = os.getenv("JARVIS_REQUIRE_AUTH_ALWAYS", "false").lower() in ("true", "1", "yes")
     requires_auth = always_require or (not is_loopback)
 
+    from app.core import device_trust
+    from app.core.network_security import verify_token_constant_time
+
+    hdr_dev_raw = (
+        websocket.headers.get("x-jarvis-device-id")
+        or websocket.headers.get("x-device-id")
+        or websocket.headers.get("x-client-id")
+        or ""
+    ).strip()
+    sanitized_hdr_id = device_trust.sanitize_device_id(hdr_dev_raw) if hdr_dev_raw else None
+    if sanitized_hdr_id and device_trust.is_device_revoked(sanitized_hdr_id):
+        await websocket.close(code=4403, reason="Forbidden: device credential revoked")
+        return
+
     # Validate Origin for CORS compliance if an origin header is provided
     origin = websocket.headers.get("origin")
     host_header = websocket.headers.get("host")
@@ -68,13 +82,21 @@ async def websocket_conversation(websocket: WebSocket):
     # Check for Bearer token in WebSocket handshake Authorization header (for native/Android clients)
     auth_header = websocket.headers.get("authorization", "").strip()
     handshake_authenticated = False
+    verified_device = None
     if auth_header.startswith("Bearer "):
         bearer_token = auth_header[7:].strip()
-        if current_api_key and hmac.compare_digest(bearer_token.encode("utf-8"), current_api_key.encode("utf-8")):
+        if verify_token_constant_time(bearer_token, current_api_key):
             handshake_authenticated = True
         else:
-            await websocket.close(code=4401, reason="Unauthorized: invalid handshake bearer token")
-            return
+            verified_device = device_trust.verify_device_token(
+                bearer_token,
+                device_id=sanitized_hdr_id if hdr_dev_raw else None,
+            )
+            if verified_device is not None:
+                handshake_authenticated = True
+            else:
+                await websocket.close(code=4401, reason="Unauthorized: invalid handshake bearer token")
+                return
     elif auth_header:
         # Malformed Authorization header
         await websocket.close(code=4401, reason="Unauthorized: malformed authorization header")
@@ -82,37 +104,59 @@ async def websocket_conversation(websocket: WebSocket):
 
     await websocket.accept()
 
-    # For non-loopback clients or when strictly configured, require authentication
+    # For non-loopback clients, companion-identified clients, or when strictly configured, require authentication
     # before adding the connection to the active manager or exposing any private data.
-    if requires_auth and not handshake_authenticated:
+    if (requires_auth or sanitized_hdr_id is not None) and not handshake_authenticated:
         try:
             auth_frame = await asyncio.wait_for(websocket.receive_json(), timeout=5.0)
             if not isinstance(auth_frame, dict) or auth_frame.get("type") != "auth" or not auth_frame.get("token"):
-                await websocket.send_json({"type": "auth_error", "message": "Authentication required."})
+                await websocket.send_json({"type": "auth_error", "code": "AUTH_REQUIRED", "message": "Authentication required."})
                 await websocket.close(code=4401, reason="Unauthorized: missing or invalid authentication token")
                 return
             token = auth_frame.get("token", "")
-            if not current_api_key or not hmac.compare_digest(token.encode("utf-8"), current_api_key.encode("utf-8")):
-                await websocket.send_json({"type": "auth_error", "message": "Authentication failed."})
-                await websocket.close(code=4401, reason="Unauthorized: invalid token")
+            frame_dev_id = device_trust.sanitize_device_id(auth_frame.get("device_id")) or sanitized_hdr_id
+            if frame_dev_id and device_trust.is_device_revoked(frame_dev_id):
+                await websocket.send_json({"type": "auth_error", "code": "DEVICE_REVOKED", "message": "Device revoked."})
+                await websocket.close(code=4403, reason="Forbidden: device revoked")
                 return
+            if verify_token_constant_time(token, current_api_key):
+                pass
+            else:
+                verified_device = device_trust.verify_device_token(token, device_id=frame_dev_id)
+                if verified_device is None:
+                    await websocket.send_json({"type": "auth_error", "code": "INVALID_TOKEN", "message": "Authentication failed."})
+                    await websocket.close(code=4401, reason="Unauthorized: invalid token")
+                    return
             await websocket.send_json({"type": "auth_success", "message": "Authentication successful."})
-        except (asyncio.TimeoutError, Exception) as e:
+        except (asyncio.TimeoutError, Exception):
             try:
                 await websocket.close(code=4401, reason="Unauthorized: authentication timed out")
             except Exception:
                 pass
             return
 
-    client_device_id = websocket.headers.get("x-device-id", "") or websocket.headers.get("x-client-id", "")
-    if is_loopback:
+    if verified_device is not None:
+        principal_id = verified_device.principal_id
+    elif sanitized_hdr_id:
+        principal_id = f"device:companion:{sanitized_hdr_id}"
+    elif is_loopback:
         principal_id = "desktop:loopback"
-    elif client_device_id:
-        principal_id = f"device:companion:{client_device_id}"
     else:
         principal_id = "device:companion"
 
-    session_id = str(uuid.uuid4())
+    requested_hdr_session = (websocket.headers.get("x-session-id") or "").strip()
+    session_id = requested_hdr_session if requested_hdr_session else str(uuid.uuid4())
+    if requested_hdr_session and not manager.is_session_authorized(session_id, principal_id):
+        await websocket.send_json({
+            "type": "error",
+            "code": "UNAUTHORIZED_SESSION",
+            "message": f"Unauthorized access to session '{session_id}'.",
+        })
+        await websocket.close(code=4403, reason="Forbidden: unauthorized session")
+        return
+
+    if session_id and principal_id:
+        device_trust.register_session_owner(session_id, principal_id)
     await manager.connect(websocket, session_id=session_id, principal_id=principal_id)
     loop = asyncio.get_running_loop()
     active_turn: Optional[VoiceTurnState] = None
@@ -131,17 +175,53 @@ async def websocket_conversation(websocket: WebSocket):
     async def _handle_text_turn(data: dict, turn: VoiceTurnState, target_session: str):
         content = data.get("content", "")
         sess = data.get("session_id", target_session)
+        req_id = data.get("request_id") or data.get("idempotency_key")
         if content.strip():
+            if req_id:
+                idem_state, cached = device_trust.begin_idempotent_request(principal_id, "/ws/text", str(req_id))
+                if idem_state == "completed" and cached is not None:
+                    await manager.send_personal(websocket, {
+                        "type": "message",
+                        "role": "assistant",
+                        "content": cached.get("response", ""),
+                        "session_id": cached.get("session_id", sess),
+                        "request_id": req_id,
+                        "idempotent_replay": True,
+                        "timestamp": datetime.now(timezone.utc).replace(tzinfo=None).isoformat(),
+                    })
+                    return
+                if idem_state == "in_flight":
+                    await manager.send_personal(websocket, {
+                        "type": "error",
+                        "code": "DUPLICATE_IN_FLIGHT",
+                        "message": "Duplicate request_id is already running.",
+                        "request_id": req_id,
+                    })
+                    return
+            device_trust.register_session_owner(sess, principal_id)
             try:
                 chat_req = ChatRequest(
                     message=content,
                     session_id=sess,
+                    principal_id=principal_id,
+                    request_id=req_id,
                     skip_user_save=False,
                 )
-                await run_turn(chat_req, source="text")
+                res = await run_turn(chat_req, source="text")
+                if req_id:
+                    device_trust.complete_idempotent_request(
+                        principal_id,
+                        "/ws/text",
+                        str(req_id),
+                        {"response": res.response, "session_id": res.session_id, "trace_id": res.trace_id},
+                    )
             except asyncio.CancelledError:
+                if req_id:
+                    device_trust.abort_idempotent_request(principal_id, "/ws/text", str(req_id))
                 logger.info("[WS-TEXT] Text turn task was cancelled.")
             except Exception as e:
+                if req_id:
+                    device_trust.abort_idempotent_request(principal_id, "/ws/text", str(req_id))
                 reply = say("err_circuits_busy")
                 log_event("error", f"Ollama WS error: {str(e)}")
                 save_message(sess, "assistant", reply)
@@ -157,10 +237,32 @@ async def websocket_conversation(websocket: WebSocket):
         message = data.get("message") or data.get("content") or ""
         sess = data.get("session_id") or default_session
         uid = data.get("user_id") or "default_user"
+        req_id = data.get("request_id") or data.get("idempotency_key")
         trace_id = str(uuid.uuid4())
 
         if not message.strip():
             return
+
+        if req_id:
+            idem_state, cached = device_trust.begin_idempotent_request(principal_id, "/ws/chat_text", str(req_id))
+            if idem_state == "completed" and cached is not None:
+                await manager.send_personal(websocket, {
+                    "type": "chat_stream_end",
+                    "response": cached.get("response", ""),
+                    "session_id": cached.get("session_id", sess),
+                    "trace_id": cached.get("trace_id", trace_id),
+                    "request_id": req_id,
+                    "idempotent_replay": True,
+                })
+                return
+            if idem_state == "in_flight":
+                await manager.send_personal(websocket, {
+                    "type": "error",
+                    "code": "DUPLICATE_IN_FLIGHT",
+                    "message": "Duplicate request_id is already running.",
+                    "request_id": req_id,
+                })
+                return
 
         first_token_sent = False
         t_start = time.perf_counter()
@@ -187,10 +289,12 @@ async def websocket_conversation(websocket: WebSocket):
                 "trace_id": trace_id,
             })
 
+        device_trust.register_session_owner(sess, principal_id)
         chat_req = ChatRequest(
             message=message,
             session_id=sess,
             user_id=uid,
+            principal_id=principal_id,
             skip_user_save=False,
         )
 
@@ -241,6 +345,13 @@ async def websocket_conversation(websocket: WebSocket):
                 "trace_id": trace_id,
                 "timings": timings,
             })
+            if req_id:
+                device_trust.complete_idempotent_request(
+                    principal_id,
+                    "/ws/chat_text",
+                    str(req_id),
+                    {"response": full_response, "session_id": sess, "trace_id": trace_id},
+                )
 
         except asyncio.TimeoutError:
             logger.error(f"[WS-CHAT-STREAM] Turn timed out after {turn_timeout}s.")
@@ -858,13 +969,24 @@ async def websocket_conversation(websocket: WebSocket):
     try:
         await manager.send_personal(websocket, {
             "type":       "connected",
+            "event_id":   f"evt_{uuid.uuid4().hex[:12]}",
             "message":    say("ws_connected"),
             "session_id": session_id,
+            "principal_id": principal_id,
             "timestamp":  datetime.now(timezone.utc).replace(tzinfo=None).isoformat(),
         })
 
         while True:
             raw_text = await websocket.receive_text()
+            own_dev_id = device_trust.extract_device_id_from_principal(principal_id)
+            if own_dev_id and device_trust.is_device_revoked(own_dev_id):
+                await manager.send_personal(websocket, {
+                    "type": "auth_error",
+                    "code": "DEVICE_REVOKED",
+                    "message": "Device credential has been revoked.",
+                })
+                await websocket.close(code=4403, reason="Device revoked")
+                break
             if len(raw_text) > 1024 * 1024:  # 1MB limit
                 await manager.send_personal(websocket, {
                     "type": "error",
@@ -885,7 +1007,7 @@ async def websocket_conversation(websocket: WebSocket):
             msg_type = data.get("type", "message")
             req_sess = data.get("session_id")
             if req_sess and isinstance(req_sess, str):
-                authorized = manager.bind_session(websocket, req_sess)
+                authorized = manager.bind_session(websocket, req_sess, principal_id=principal_id)
                 if not authorized:
                     await manager.send_personal(websocket, {
                         "type": "error",
@@ -898,14 +1020,17 @@ async def websocket_conversation(websocket: WebSocket):
                 # Handle late/voluntary auth for loopback connections
                 token = data.get("token", "")
                 _key = getattr(config, "API_KEY", "") if config else ""
-                if _key and hmac.compare_digest(token, _key):
+                _dev = device_trust.verify_device_token(token, device_id=sanitized_hdr_id)
+                if verify_token_constant_time(token, _key) or _dev is not None:
                     await manager.send_personal(websocket, {"type": "auth_success", "message": "Authenticated."})
                 else:
-                    await manager.send_personal(websocket, {"type": "auth_error", "message": "Authentication failed."})
+                    await manager.send_personal(websocket, {"type": "auth_error", "code": "INVALID_TOKEN", "message": "Authentication failed."})
 
             elif msg_type == "ping":
                 await manager.send_personal(websocket, {
                     "type":      "pong",
+                    "event_id":  f"pong_{uuid.uuid4().hex[:12]}",
+                    "session_id": session_id,
                     "timestamp": datetime.now(timezone.utc).replace(tzinfo=None).isoformat(),
                 })
 

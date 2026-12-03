@@ -2,6 +2,29 @@
 
 All notable changes to the J.A.R.V.I.S. project are documented in this file.
 
+## [Stabilisation 2.6 - Phase 6: Secure Android Companion Integration] - 2026-12-03
+
+### 1. Desktop-Authorized Companion Pairing, Trust & Revocation (`app/core/device_trust.py`, `app/api/devices.py`, `app/core/network_security.py`)
+- Added SQLite WAL-backed companion device trust store with short-lived, single-use, cryptographically random pairing challenges stored strictly as SHA-256 hashes, atomic `BEGIN IMMEDIATE` consumption, 5-attempt challenge lockout, and per-IP sliding-window brute-force rate limiting (`429`).
+- Added `/api/devices/pair/challenge` (strictly local desktop loopback only), `/api/devices/pair/complete`, `/api/devices`, `/api/devices/{device_id}/revoke`, and `/api/devices/{device_id}/sessions/{session_id}/grant`.
+- Enforced immediate device revocation checks across `resolve_request_principal()`, REST middleware, `/status`, `/ws/conversation`, `/tools/*`, `/confirmations/*`, `/history`, `/sessions*`, and active WebSocket socket termination (`manager.disconnect_principal`).
+- Prevented loopback privilege escalation (`JAR-055`): loopback requests carrying `X-Jarvis-Device-ID` require explicit credential verification and resolve strictly to `device:companion:{device_id}` (never `"desktop:loopback"`).
+
+### 2. Cross-Device Session, Confirmation & Workflow Isolation (`app/ws/manager.py`, `app/ws/conversation.py`, `app/api/sessions.py`, `app/api/tools.py`, `app/tools/permissions.py`, `app/main.py`, `app/pipeline.py`)
+- Enforced server-side `principal_id` resolution and `check_principal_device_policy()` so distinct companion devices cannot read, export, clear, confirm, or bind across each other's sessions, and newly paired devices cannot inherit private desktop sessions unless explicitly authorized.
+- Added `/api/workflows`, `/api/workflows/{workflow_id}`, and `/api/workflows/{workflow_id}/cancel` exposing Phase 5 step verification states (`verification_status`, normalized case handling in `_summarize_workflow()`), constraints, and safe cancellation strictly to authorized principals.
+- Hardened revocation & execution races (`JAR-057`): `revoke_paired_device()` calls `permission_manager.revoke_pending_for_principal()`, and `PermissionManager.consume_approved_confirmation()` + `/confirmations/{id}/resolve` recheck `is_device_revoked()` immediately before execution.
+- Added server-side durable request idempotency (`JAR-058`, `request_idempotency` SQLite table via `BEGIN IMMEDIATE`) across HTTP `/chat`, WebSocket `/ws/conversation` chat turns, and `/tools/run` keyed by `(principal_id, endpoint, request_id)` so retries and reconnects never duplicate side effects across server restarts or sockets.
+- Preserved JAR-048 authoritative `app.config` cloud policy and private-memory restrictions on mobile `/chat`, `/chat/upload`, and WebSocket turns.
+- Resolved Task J in `tests/integration/test_phase6_security_integration.py` (`test_workflow_a_text_desktop_action`) by passing explicit desktop principal and session ownership bindings and verifying replay/unowned rejection.
+- Added module-scoped `_last_used_indices` cleanup fixture in `tests/golden/test_golden_suite.py` (`JAR-060`) so golden memory tests (`MEM-02/08/15/20`) pass deterministically regardless of prior suite execution order.
+
+### 3. Non-UI Android Companion Security, WebSocket & Offline Hardening (`android_companion/`)
+- Updated `AndroidManifest.xml` (`android:allowBackup="false"`) and `src/debug/AndroidManifest.xml` (removed conflicting `usesCleartextTraffic="true"`).
+- Hardened `SecureStorageService` and `main.dart` startup to migrate legacy `jarvis_lan_token` into `FlutterSecureStorage` with read-back verification before scrubbing plaintext entries from `SharedPreferences`, and generate persistent opaque device/session IDs.
+- Removed empty-token anonymous downgrade in `BackendClient.verifyServerIdentity()`, enforced explicit TLS `wss://` scheme verification when `useTls` is enabled (`JAR-056`), and added verified credential challenge-response (`proof` + per-device `device_proof`).
+- Hardened `BackendClient` with TLS remote WebSocket support independently of LAN toggle, socket generation guard against stale callbacks, bounded exponential backoff with jitter, ping/pong heartbeat watchdog, bounded event deduplication cache, interrupted-stream state tracking (`_terminatedTraceIds` late-token suppression), client-side `requestId` propagation (`X-Request-ID`), structured `BackendErrorKind` error classification, session/workflow endpoints, `pairDevice()`, `logout()`, and safe offline mutation refusal.
+
 ## [Stabilisation 2.5 - Phase 5: Advanced Intelligence, Reasoning and Controlled Agentic Execution] - 2026-12-03
 
 ### 1. Structured Intent Decomposition & Discussion-vs-Execution Safety (`app/conversation/intent_router.py`, `app/conversation/multi_clause.py`)

@@ -9,6 +9,7 @@ import 'services/device_control_service.dart';
 import 'services/local_assistant_engine.dart';
 import 'services/note_service.dart';
 import 'services/reminder_service.dart';
+import 'services/secure_storage_service.dart';
 import 'services/sync_engine.dart';
 import 'services/voice_manager.dart';
 import 'theme/jarvis_theme.dart';
@@ -67,20 +68,34 @@ void main() async {
 
     final deviceControl = DeviceControlService();
 
-    // Load connection settings
+    // Load connection settings with secure-storage migration (scrubs plaintext tokens from SharedPreferences)
+    final secureStorage = SecureStorageService();
+    final savedToken = await secureStorage.migrateLegacyToken(prefs);
+    final savedDeviceId = await secureStorage.getOrCreateDeviceId();
+    final savedDeviceToken = (await secureStorage.getDeviceToken()) ?? '';
+    final savedSessionId = await secureStorage.getOrCreateSessionId();
+    final savedRemoteEndpoint = (await secureStorage.getRemoteEndpoint()) ?? '';
+
     final savedHost = prefs.getString('jarvis_lan_host') ?? '10.0.2.2';
     final savedPort = prefs.getInt('jarvis_lan_port') ?? 8000;
-    final savedToken = prefs.getString('jarvis_lan_token') ?? '';
     final savedLanEnabled = prefs.getBool('jarvis_lan_enabled') ?? false;
 
     final config = ConnectionConfig(
       host: savedHost,
       port: savedPort,
       apiToken: savedToken,
+      deviceId: savedDeviceId,
+      deviceToken: savedDeviceToken,
+      sessionId: savedSessionId,
+      requireVerifiedAuth: true,
       isLanEnabled: savedLanEnabled,
+      remoteEndpoint: savedRemoteEndpoint,
     );
 
-    final backendClient = BackendClient(config: config);
+    final backendClient = BackendClient(
+      config: config,
+      secureStorage: secureStorage,
+    );
     final syncEngine = SyncEngine(
       backendClient: backendClient,
       reminderService: reminderService,

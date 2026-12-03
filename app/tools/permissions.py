@@ -223,14 +223,36 @@ class PermissionManager:
                 return None
 
             # Verify identity and ownership binding (fail-closed)
+            from app.core import device_trust
+
+            dev_id = device_trust.extract_device_id_from_principal(principal_id)
+            if dev_id and device_trust.is_device_revoked(dev_id):
+                logger.warning(f"[permissions] Rejected confirmation {confirmation_id} from revoked device '{dev_id}'.")
+                confirmation.resolved = True
+                confirmation.approved = False
+                return None
+
             principal_matches = bool(
                 principal_id and confirmation.principal_id and principal_id == confirmation.principal_id
             )
-            companion_authorized = bool(
+            companion_authorized = False
+            if (
                 confirmation.principal_id in ("desktop:loopback", "")
                 and principal_id
                 and principal_id.startswith("device:companion")
-            )
+            ):
+                companion_authorized, _ = device_trust.check_principal_device_policy(
+                    principal_id,
+                    target_owner=confirmation.principal_id or "desktop:loopback",
+                    session_id=confirmation.session_id,
+                    required_scope="tools:confirm",
+                )
+            elif (
+                principal_id == "desktop:loopback"
+                and confirmation.principal_id
+                and confirmation.principal_id.startswith("device:companion")
+            ):
+                companion_authorized = True
             session_matches = bool(
                 confirmation.session_id and session_id and confirmation.session_id == session_id
             )
@@ -325,7 +347,14 @@ class PermissionManager:
             if confirmation.expires_at and now > confirmation.expires_at:
                 raise PermissionError(f"Confirmation '{confirmation_id}' has expired.")
 
-            # Check principal binding
+            # Check principal binding and revocation status
+            from app.core import device_trust
+
+            for cand_p in (principal_id, confirmation.principal_id):
+                dev_id = device_trust.extract_device_id_from_principal(cand_p)
+                if dev_id and device_trust.is_device_revoked(dev_id):
+                    raise PermissionError(f"Device '{dev_id}' credential has been revoked.")
+
             if confirmation.principal_id:
                 if not principal_id or confirmation.principal_id != principal_id:
                     raise PermissionError(
@@ -369,13 +398,35 @@ class PermissionManager:
                 if c.expires_at and now > c.expires_at:
                     continue
                 if principal_id:
+                    from app.core import device_trust
+
+                    dev_id = device_trust.extract_device_id_from_principal(principal_id)
+                    if dev_id and device_trust.is_device_revoked(dev_id):
+                        return []
                     is_owner = bool(c.principal_id and c.principal_id == principal_id)
-                    is_companion = bool(
+                    is_companion = False
+                    if (
                         c.principal_id in ("desktop:loopback", "")
                         and principal_id.startswith("device:companion")
+                    ):
+                        is_companion, _ = device_trust.check_principal_device_policy(
+                            principal_id,
+                            target_owner=c.principal_id or "desktop:loopback",
+                            session_id=c.session_id,
+                            required_scope="tools:confirm",
+                        )
+                    elif (
+                        principal_id == "desktop:loopback"
+                        and c.principal_id
+                        and c.principal_id.startswith("device:companion")
+                    ):
+                        is_companion = True
+                    is_session_unowned = bool(
+                        not c.principal_id and session_id and c.session_id and c.session_id == session_id
                     )
-                    is_session = bool(session_id and c.session_id and c.session_id == session_id)
-                    if not (is_owner or is_companion or is_session):
+                    if not (is_owner or is_companion or is_session_unowned):
+                        continue
+                    if session_id and c.session_id and c.session_id != session_id:
                         continue
                 elif session_id and c.session_id and c.session_id != session_id:
                     continue
@@ -392,6 +443,21 @@ class PermissionManager:
                     c.approved = False
                     count += 1
             logger.info(f"[permissions] Emergency stop cleared {count} pending confirmation(s)")
+            return count
+
+    def revoke_pending_for_principal(self, principal_id: str) -> int:
+        """Immediately invalidate all pending confirmations belonging to a revoked principal."""
+        if not principal_id:
+            return 0
+        with self._lock:
+            count = 0
+            for c in self._pending.values():
+                if not c.resolved and c.principal_id == principal_id:
+                    c.resolved = True
+                    c.approved = False
+                    count += 1
+            if count:
+                logger.info(f"[permissions] Revoked {count} pending confirmation(s) for '{principal_id}'")
             return count
 
     def clear_resolved(self, older_than_seconds: int = 300) -> None:

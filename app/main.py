@@ -8,6 +8,7 @@ import tempfile
 import uuid
 from datetime import datetime, timezone
 from contextlib import asynccontextmanager
+from typing import Optional
 
 import logging
 from fastapi import FastAPI, File, Form, UploadFile, Request, HTTPException
@@ -129,6 +130,8 @@ from app.core.network_security import (
     _is_request_authenticated,
     _is_origin_allowed,
     _is_host_allowed,
+    resolve_request_principal,
+    authorize_session_request,
 )
 from app.voice.agent_process import (
     agent_process,
@@ -319,6 +322,7 @@ from app.api.tools import router as tools_router
 from app.api.memory import router as memory_router
 from app.api.voice_rest import router as voice_rest_router
 from app.api.sync import router as sync_router
+from app.api.devices import router as devices_router
 from app.ws.conversation import router as conversation_router
 
 app.include_router(notes_router)
@@ -332,6 +336,7 @@ app.include_router(tools_router)
 app.include_router(memory_router)
 app.include_router(voice_rest_router)
 app.include_router(sync_router)
+app.include_router(devices_router)
 app.include_router(conversation_router)
 
 _PUBLIC_PATHS = {
@@ -344,6 +349,8 @@ _PUBLIC_PATHS = {
     "/api/auth/challenge",
     "/api/auth/token",
     "/api/settings/cloud",
+    "/api/devices/pair/complete",
+    "/devices/pair/complete",
 }
 
 _PUBLIC_EXTENSIONS = (
@@ -416,10 +423,17 @@ async def security_and_auth_middleware(request: Request, call_next):
                     return await call_next(request)
 
     # Authentication validation on protected endpoints
-    if not _is_request_authenticated(request):
+    auth_info = resolve_request_principal(request)
+    if not auth_info["authenticated"]:
+        err_code = "device_revoked" if auth_info.get("auth_method") == "revoked" else "unauthorized"
+        err_detail = (
+            "Unauthorized: device credential revoked"
+            if err_code == "device_revoked"
+            else "Unauthorized: valid Bearer token required"
+        )
         return JSONResponse(
             status_code=401,
-            content={"detail": "Unauthorized: valid Bearer token required"},
+            content={"error": err_code, "detail": err_detail},
             headers={"WWW-Authenticate": "Bearer"},
         )
 
@@ -472,6 +486,7 @@ async def root():
 
 class AuthChallengeRequest(BaseModel):
     nonce: str
+    device_id: Optional[str] = None
 
 
 @app.post("/api/auth/challenge")
@@ -479,24 +494,42 @@ async def auth_challenge(req: AuthChallengeRequest):
     """Server identity challenge endpoint.
 
     Allows clients to verify that the server possesses the configured API key
-    via HMAC-SHA256 without the client transmitting its Bearer token.
+    or paired device challenge key via HMAC-SHA256 without transmitting Bearer tokens.
     """
     current_api_key = getattr(config, "API_KEY", "")
-    if not current_api_key:
+    device_proof = None
+    if req.device_id:
+        from app.core import device_trust
+        c_key = device_trust.get_device_challenge_key(req.device_id)
+        if c_key:
+            device_proof = hmac.new(
+                c_key.encode("utf-8"),
+                req.nonce.encode("utf-8"),
+                hashlib.sha256,
+            ).hexdigest()
+
+    if not current_api_key and not device_proof:
         return JSONResponse(
             status_code=503,
             content={"detail": "Server has no API key configured"}
         )
-    proof = hmac.new(
-        current_api_key.encode("utf-8"),
-        req.nonce.encode("utf-8"),
-        hashlib.sha256
-    ).hexdigest()
-    return {
+    proof = (
+        hmac.new(
+            current_api_key.encode("utf-8"),
+            req.nonce.encode("utf-8"),
+            hashlib.sha256,
+        ).hexdigest()
+        if current_api_key
+        else device_proof
+    )
+    resp: dict = {
         "server_id": "jarvis-backend",
         "proof": proof,
         "engine": f"ollama/{TEXT_MODEL}",
     }
+    if device_proof:
+        resp["device_proof"] = device_proof
+    return resp
 
 
 _BOOTSTRAP_RATE_LIMIT = 30  # max requests per window
@@ -699,10 +732,9 @@ async def get_status(request: Request = None):
     # Report token validity if client supplied an Authorization header (without exposing token)
     auth_header = request.headers.get("Authorization", "").strip() if request is not None else ""
     auth_valid = None
-    if auth_header.startswith("Bearer "):
-        token = auth_header[7:].strip()
-        current_api_key = getattr(config, "API_KEY", "")
-        auth_valid = bool(current_api_key and hmac.compare_digest(token, current_api_key))
+    if auth_header.startswith("Bearer ") and request is not None:
+        auth_info = resolve_request_principal(request)
+        auth_valid = bool(auth_info["authenticated"] and auth_info["auth_method"] in ("api_key", "device_token"))
 
     build_info = get_build_info()
 
@@ -766,9 +798,48 @@ async def get_status(request: Request = None):
 
 
 @app.post("/chat", response_model=ChatResponse)
-async def chat(request: ChatRequest):
-    turn = await run_turn(request, source="text")
+async def chat(request: ChatRequest, http_req: Request = None):
+    sess_id = request.session_id or str(uuid.uuid4())
+    request.session_id = sess_id
+    if http_req is not None:
+        allowed, resolved_principal, reason = authorize_session_request(
+            http_req, sess_id, required_scope="chat", register_if_new=True
+        )
+        if not allowed:
+            raise HTTPException(status_code=403, detail=f"Chat session access denied ({reason}).")
+        request.principal_id = resolved_principal
+    elif not request.principal_id:
+        request.principal_id = "desktop:loopback"
+
+    eff_req_id = (
+        request.request_id
+        or (http_req.headers.get("X-Request-ID") if http_req else None)
+        or (http_req.headers.get("X-Idempotency-Key") if http_req else None)
+    )
+    from app.core import device_trust
+    if eff_req_id:
+        idem_state, cached = device_trust.begin_idempotent_request(
+            request.principal_id or "desktop:loopback", "/chat", eff_req_id
+        )
+        if idem_state == "completed" and cached is not None:
+            return ChatResponse(**cached)
+        if idem_state == "in_flight":
+            raise HTTPException(status_code=409, detail="Duplicate request_id is currently executing.")
+
+    try:
+        turn = await run_turn(request, source="text")
+    except Exception:
+        if eff_req_id:
+            device_trust.abort_idempotent_request(
+                request.principal_id or "desktop:loopback", "/chat", eff_req_id
+            )
+        raise
+
     if turn.timings and turn.timings.get("error_status") == 503:
+        if eff_req_id:
+            device_trust.abort_idempotent_request(
+                request.principal_id or "desktop:loopback", "/chat", eff_req_id
+            )
         return JSONResponse(
             status_code=503,
             content={
@@ -781,7 +852,7 @@ async def chat(request: ChatRequest):
                 "trace_id": turn.trace_id,
             },
         )
-    return ChatResponse(
+    resp_obj = ChatResponse(
         response=turn.response,
         session_id=turn.session_id,
         trace_id=turn.trace_id,
@@ -793,6 +864,14 @@ async def chat(request: ChatRequest):
         requires_confirmation=turn.requires_confirmation,
         timestamp=turn.timestamp or datetime.now(timezone.utc).replace(tzinfo=None).isoformat(),
     )
+    if eff_req_id:
+        device_trust.complete_idempotent_request(
+            request.principal_id or "desktop:loopback",
+            "/chat",
+            eff_req_id,
+            resp_obj.model_dump() if hasattr(resp_obj, "model_dump") else resp_obj.dict(),
+        )
+    return resp_obj
 
 
 _UPLOAD_MEDIA_TYPES = {
@@ -835,6 +914,12 @@ async def chat_upload(
     timestamp) so the frontend needed no shape changes.
     """
     session_id = session_id or str(uuid.uuid4())
+    if request is not None:
+        allowed, _, reason = authorize_session_request(
+            request, session_id, required_scope="chat", register_if_new=True
+        )
+        if not allowed:
+            raise HTTPException(status_code=403, detail=f"Upload session access denied ({reason}).")
     proactive_engine.proactive_engine.note_user_activity()
     filename = file.filename or "uploaded_file"
     ext = os.path.splitext(filename)[1].lower()
