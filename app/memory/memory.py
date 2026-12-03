@@ -1,8 +1,11 @@
-import sqlite3
 import json
+import logging
+import sqlite3
 from datetime import datetime, timezone
-from typing import Optional
+from typing import Any, Optional
 from app.config import DB_PATH
+
+logger = logging.getLogger("jarvis-memory")
 
 
 # ── Database Setup ─────────────────────────────────────────
@@ -557,8 +560,8 @@ def purge_all_user_data(
     token = confirmation_id or confirm_token
     if not token or not isinstance(token, str) or token.startswith("CONFIRM_PURGE_") or len(token) < 16:
         raise PermissionError(
-            f"Destructive purge authorization rejected: token is predictable, missing, or invalid. "
-            f"A cryptographically secure confirmation token from request_purge_confirmation() is required."
+            "Destructive purge authorization rejected: token is predictable, missing, or invalid. "
+            "A cryptographically secure confirmation token from request_purge_confirmation() is required."
         )
 
     if not principal_id or not principal_id.strip():
