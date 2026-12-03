@@ -31,7 +31,7 @@ _REFERENCE_PATTERNS = [
     r"\bthe (first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|last|previous|next|earlier) (one|option|approach|method|solution|suggestion|item|choice|example|alternative|function|issue|section|document|paper|file)\b",
     r"\b(first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|last|previous|next) (option|approach|method|solution|suggestion|item|choice|example|alternative|function|issue|section|document|paper|file)\b",
     r"\bthe (previous|last|earlier) (answer|response|result|file|command|code|error|suggestion|recommendation|output)\b",
-    r"\bthe (same|other) (thing|approach|method|way|solution|option)\b",
+    r"\bthe (same|other) (thing|approach|method|way|solution|option|strategy|pattern)\b",
     r"\banother (method|approach|way|one|example|alternative)\b",
     r"\banother example of (it|that|this)\b",
     r"\bexplain (that|it|this) again\b",
@@ -54,6 +54,11 @@ _REFERENCE_PATTERNS = [
     r"\bthe (previous|earlier) (document|paper|file|dataset)\b",
     r"\bthe file we were working on\b",
     r"\brun (it|the previous command|the last command)\b",
+    r"\b(?:my|the|this) current (?:project|repo|repository|workspace)\b",
+    r"\bthe (?:other|previous) (?:project|folder|directory|repo|repository)\b",
+    r"\bcontinue (?:the |that |this )?(?:previous|last|current|earlier|prior) task\b",
+    r"\b(?:use|reuse) the same (?:approach|method|way|strategy|pattern)\b",
+    r"\bundo (?:the )?last (?:change|edit|action|modification)\b",
 ]
 
 _REFERENCE_RE = re.compile("|".join(_REFERENCE_PATTERNS), re.IGNORECASE)
@@ -80,6 +85,7 @@ class ResolvedReference:
     resolved_entity: Optional[str] = None
     clarification_prompt: Optional[str] = None
     notes: List[str] = field(default_factory=list)
+    user_override: bool = False
 
 
 def _clean_markdown_text(text: str) -> str:
@@ -278,6 +284,10 @@ def resolve(
     message: str,
     recent_messages: List[Dict[str, Any]],
     active_documents: Optional[List[Dict[str, Any]]] = None,
+    *,
+    session_context_state: Optional[Any] = None,
+    project_context: Optional[Dict[str, Any]] = None,
+    memory_context: Optional[Any] = None,
 ) -> ResolvedReference:
     """
     Resolves contextual references in user message against recent conversation history
@@ -302,6 +312,9 @@ def resolve(
     # 1. Non-referential pass-through (Requirement 2)
     clean_msg = message.strip()
     lower = clean_msg.lower()
+    has_user_override = bool(
+        re.search(r"\b(?:actually|instead(?:\s+of)?|from\s+now\s+on|override|forget\s+my\s+old|use\s+.+?\s+instead)\b", lower)
+    )
 
     if not _REFERENCE_RE.search(clean_msg):
         return ResolvedReference(
@@ -309,6 +322,7 @@ def resolve(
             resolved_message=message,
             was_referential=False,
             confidence=1.0,
+            user_override=has_user_override,
         )
 
     # Filter out standalone conversational greetings
@@ -565,6 +579,134 @@ def resolve(
                 resolved_entity=cmd,
                 notes=[f"Resolved command reference to: {cmd!r}"],
             )
+
+    # ── 8B. Project, Task Continuity, Approach & Undo References (Phase 5 Task C)
+    pctx = project_context or {}
+    if re.search(r"\b(?:my|the|this)\s+current\s+(?:project|repo|repository|workspace)\b", lower):
+        active_proj = pctx.get("active_project_path")
+        if active_proj:
+            resolved = re.sub(
+                r"\b(?:my|the|this)\s+current\s+(?:project|repo|repository|workspace)\b",
+                lambda _m: active_proj,
+                clean_msg,
+                count=1,
+                flags=re.IGNORECASE,
+            )
+            return ResolvedReference(
+                original_message=message,
+                resolved_message=resolved,
+                was_referential=True,
+                confidence=0.95,
+                resolved_entity=active_proj,
+                notes=[f"Resolved current project to '{active_proj}'."],
+                user_override=has_user_override,
+            )
+        return ResolvedReference(
+            original_message=message,
+            resolved_message=message,
+            was_referential=True,
+            confidence=0.0,
+            clarification_prompt="No active project is currently set in this session. Which project directory do you mean?",
+            notes=["Unresolved current project reference (never invent path)."],
+            user_override=has_user_override,
+        )
+
+    if re.search(r"\bthe\s+(?:other|previous)\s+(?:project|folder|directory|repo|repository)\b", lower):
+        other_proj = pctx.get("other_project_path") or pctx.get("previous_project_path")
+        candidates = pctx.get("candidate_projects") or []
+        if other_proj:
+            resolved = re.sub(
+                r"\bthe\s+(?:other|previous)\s+(?:project|folder|directory|repo|repository)\b",
+                lambda _m: other_proj,
+                clean_msg,
+                count=1,
+                flags=re.IGNORECASE,
+            )
+            return ResolvedReference(
+                original_message=message,
+                resolved_message=resolved,
+                was_referential=True,
+                confidence=0.9,
+                resolved_entity=other_proj,
+                notes=[f"Resolved other project/folder to '{other_proj}'."],
+                user_override=has_user_override,
+            )
+        cand_prompt = f" Known candidates: {', '.join(candidates)}." if candidates else ""
+        return ResolvedReference(
+            original_message=message,
+            resolved_message=message,
+            was_referential=True,
+            confidence=0.0,
+            clarification_prompt=f"Which specific project or folder do you want me to target?{cand_prompt}",
+            notes=["Ambiguous or missing 'other project/folder' context."],
+            user_override=has_user_override,
+        )
+
+    if re.search(r"\bcontinue\s+(?:the\s+|that\s+|this\s+)?(?:previous|last|current|earlier|prior)\s+task\b", lower):
+        task_desc = getattr(session_context_state, "current_task", None) or pctx.get("last_workflow_goal")
+        if task_desc:
+            return ResolvedReference(
+                original_message=message,
+                resolved_message=f"{clean_msg} (continuing task: '{task_desc}')",
+                was_referential=True,
+                confidence=0.9,
+                resolved_entity=str(task_desc),
+                notes=[f"Resolved task continuation to '{task_desc}'."],
+                user_override=has_user_override,
+            )
+        return ResolvedReference(
+            original_message=message,
+            resolved_message=message,
+            was_referential=True,
+            confidence=0.0,
+            clarification_prompt="There is no active previous task recorded in this session. Which task would you like me to continue?",
+            notes=["No previous task found in session state."],
+            user_override=has_user_override,
+        )
+
+    if re.search(r"\b(?:use|reuse)\s+the\s+same\s+(?:approach|method|way|strategy|pattern)\b", lower):
+        approach_antecedent = pctx.get("last_approach") or _find_last_active_antecedent(recent_messages)
+        if approach_antecedent:
+            return ResolvedReference(
+                original_message=message,
+                resolved_message=f"{clean_msg} (using approach: '{approach_antecedent}')",
+                was_referential=True,
+                confidence=0.85,
+                resolved_entity=str(approach_antecedent),
+                notes=[f"Resolved same-approach reference to '{approach_antecedent}'."],
+                user_override=has_user_override,
+            )
+        return ResolvedReference(
+            original_message=message,
+            resolved_message=message,
+            was_referential=True,
+            confidence=0.0,
+            clarification_prompt="Which previous approach would you like me to reuse?",
+            notes=["No prior approach found in recent messages."],
+            user_override=has_user_override,
+        )
+
+    if re.search(r"\bundo\s+(?:the\s+)?last\s+(?:change|edit|action|modification)\b", lower):
+        last_mod = pctx.get("last_modifying_action")
+        if last_mod:
+            return ResolvedReference(
+                original_message=message,
+                resolved_message=f"{clean_msg} (target action: '{last_mod}')",
+                was_referential=True,
+                confidence=0.85,
+                resolved_entity=str(last_mod),
+                notes=[f"Resolved undo target to '{last_mod}'."],
+                user_override=has_user_override,
+            )
+        return ResolvedReference(
+            original_message=message,
+            resolved_message=message,
+            was_referential=True,
+            confidence=0.0,
+            clarification_prompt="No tracked reversible modification was found in this session. Which file or change should be reverted?",
+            notes=["No tracked modifying action to undo (refusing to guess)."],
+            user_override=has_user_override,
+        )
 
     # ── 9. File References ("open it", "read it", "the file we were working on")
     if "file" in lower or re.search(r"\b(?:open it|read it|inspect it|close that)\b", lower):

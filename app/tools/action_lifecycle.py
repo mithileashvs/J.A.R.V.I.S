@@ -99,6 +99,8 @@ class ActionRecord:
     session_id: str = ""
     result: Optional[Any] = None
     error: Optional[str] = None
+    verification_status: str = "UNVERIFIED"
+    verification_evidence: Optional[str] = None
     execution_time_ms: float = 0.0
     history: list[dict] = field(default_factory=list)
 
@@ -117,6 +119,8 @@ class ActionRecord:
             "execution_time_ms": round(self.execution_time_ms, 2),
             "result": redact_sensitive_data(self.result) if self.result is not None else None,
             "error": self.error,
+            "verification_status": self.verification_status,
+            "verification_evidence": self.verification_evidence,
             "history": self.history,
         }
 
@@ -181,6 +185,8 @@ class ActionLifecycleManager:
         result: Any = None,
         error: Optional[str] = None,
         confirmation_id: Optional[str] = None,
+        verification_status: Optional[str] = None,
+        verification_evidence: Optional[str] = None,
     ) -> ActionRecord:
         with self._lock:
             record = self._actions.get(action_id)
@@ -214,6 +220,10 @@ class ActionLifecycleManager:
                 record.result = result
             if error is not None:
                 record.error = error
+            if verification_status is not None:
+                record.verification_status = verification_status
+            if verification_evidence is not None:
+                record.verification_evidence = verification_evidence
 
             if new_state in (ActionState.SUCCEEDED, ActionState.FAILED, ActionState.TIMED_OUT, ActionState.CANCELLED, ActionState.REJECTED, ActionState.ROLLED_BACK):
                 record.execution_time_ms = (now - record.created_at) * 1000.0

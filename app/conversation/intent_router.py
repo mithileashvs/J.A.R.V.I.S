@@ -19,9 +19,9 @@ pretending to run a phase-3+ feature that doesn't exist.
 import json
 import logging
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum
-from typing import Optional
+from typing import Any, Optional
 
 import ollama  # noqa: F401 - re-exported for tests
 
@@ -204,6 +204,26 @@ _TOOL_INTENTS = {
 
 
 @dataclass
+class StructuredIntent:
+    """Rich deterministic semantic decomposition of a user request (Phase 5 Task B)."""
+    primary_objective: str
+    secondary_objectives: list[str] = field(default_factory=list)
+    entities: list[str] = field(default_factory=list)
+    referenced_files: list[str] = field(default_factory=list)
+    referenced_projects: list[str] = field(default_factory=list)
+    requested_operation: str = "chat"
+    constraints: list[str] = field(default_factory=list)
+    dependencies: list[dict[str, Any]] = field(default_factory=list)
+    required_capabilities: list[str] = field(default_factory=list)
+    ambiguity: Optional[str] = None
+    risk_classification: str = "READ_ONLY"
+    expected_outcome: str = ""
+    is_discussion_only: bool = False
+    is_conditional: bool = False
+    is_correction: bool = False
+
+
+@dataclass
 class IntentResult:
     intent: Intent
     confidence: float
@@ -215,6 +235,7 @@ class IntentResult:
     # no mode was explicitly requested/detected; callers should treat
     # that as "use a sensible default", not as an error.
     mode: Optional[str] = None
+    structured: Optional[StructuredIntent] = field(default=None, compare=False, repr=False)
 
 
 _INTENT_SCHEMA = {
@@ -313,9 +334,11 @@ _EXPLICIT_VERB_ACTIONS = re.compile(
 )
 
 _ACTION_EXPLANATION_PAT = re.compile(
-    r"^(?:how\s+(?:do\s+i|can\s+i|to|does\s+one|would\s+i)|"
-    r"(?:can\s+you\s+|could\s+you\s+)?explain\s+how\s+to|"
+    r"^(?:how\s+(?:do\s+i|can\s+i|to|does\s+one|would\s+(?:i|you))|"
+    r"(?:can\s+you\s+|could\s+you\s+)?explain\s+(?:how\s+(?:to|you\s+would|we\s+would)|what\s+.+\s+does)|"
     r"teach\s+me\s+how\s+to|show\s+me\s+how\s+to|tell\s+me\s+how\s+to|"
+    r"what\s+(?:happens|would\s+happen)\s+if\s+|"
+    r"what\s+does\s+(?:`[^`]+`|git\s+\w+|rm\s+|del\s+)|"
     r"what\s+is\s+the\s+(?:way|command|method|procedure)\s+to|"
     r"(?:please\s+)?(?:don't|do\s+not|never)\s+(?:open|launch|run|close|delete|execute))\b",
     re.IGNORECASE,
@@ -335,12 +358,189 @@ _ACTION_VERBS = frozenset((
 ))
 
 
+_STRUCT_CONSTRAINT_PATTERNS = [
+    (re.compile(r"\b(?:don't|do\s+not|never|without|skip|avoid|refrain\s+from|prevent)\s+(?:modify\w*|edit\w*|chang\w*|writ\w*|touch\w*|overwrit\w*)(?:\s+(?:any\s+)?(?:files?|it|them))?\b", re.IGNORECASE), "NO_MODIFY_FILES"),
+    (re.compile(r"\b(?:don't|do\s+not|never|without|skip|avoid|refrain\s+from)\s+(?:delet\w*|remov\w*|drop\w*|eras\w*|wip\w*|clean\w*)(?:\s+(?:any\s+)?(?:files?|directories|folders?|everything|anything|them))?\b", re.IGNORECASE), "NO_DELETE"),
+    (re.compile(r"\b(?:don't|do\s+not|never|without|skip|avoid|refrain\s+from)\s+(?:install\w*|pip\s+install|npm\s+install)(?:\s+(?:anything|any\s+\w+|packages?|dependencies|models?|wheels?))?\b", re.IGNORECASE), "NO_INSTALL"),
+    (re.compile(r"\b(?:don't|do\s+not|never|without|skip|avoid|refrain\s+from)\s+(?:download\w*|pull\w*)(?:\s+(?:anything|any\s+\w+|remote\s+\w+|artifacts?|models?|files?))?\b", re.IGNORECASE), "NO_DOWNLOAD"),
+    (re.compile(r"\b(?:don't|do\s+not|never|without|skip|avoid|refrain\s+from)\s+(?:run\w*|execut\w*)\s+(?:any\s+)?tests?\b", re.IGNORECASE), "NO_RUN_TESTS"),
+    (re.compile(r"\b(?:don't|do\s+not|never|without|skip|avoid|refrain\s+from)\s+(?:run\w*|execut\w*)\s+(?:any\s+)?(?:terminal\s+)?(?:commands?|tools?|scripts?|code|terminal|it)\b", re.IGNORECASE), "NO_EXECUTE_COMMANDS"),
+    (re.compile(r"\b(?:don't|do\s+not|never|without|skip|avoid|refrain\s+from)\s+(?:commit\w*|push\w*)(?:\s+(?:commits?|changes?|upstream|to\s+git))?\b", re.IGNORECASE), "NO_COMMIT_OR_PUSH"),
+    (re.compile(r"\b(?:don't|do\s+not|never|without|skip|avoid)\s+(?:stage|staging|git\s+add)(?:\s+(?:anything|files?|them))?\b", re.IGNORECASE), "NO_STAGE"),
+    (re.compile(r"\b(?:only\s+inspect|inspect\s+only|only\s+view|read[- ]only|without\s+changing(?:\s+files?)?)\b", re.IGNORECASE), "ONLY_INSPECT"),
+]
+_FILE_TOKEN_RE = re.compile(r"(?:[a-zA-Z]:[\\/]|[./\\])?[\w./\\-]+\.(?:py|js|ts|tsx|jsx|md|txt|json|yaml|yml|csv|pdf|docx|log|bat|sh|sql)\b", re.IGNORECASE)
+_CONDITIONAL_RE = re.compile(r"^\s*if\s+(.+?),\s*(.+?)(?:\s*(?:,?\s*(?:else|otherwise)\s*,?\s*(.+)))?$", re.IGNORECASE)
+_CORRECTION_RE = re.compile(r"^(?:actually|wait|sorry|no|correction|instead)[,:\s]+", re.IGNORECASE)
+
+
+def analyze_structured_intent(
+    message: str,
+    intent_result: Optional[IntentResult] = None,
+) -> StructuredIntent:
+    """
+    Derive a structured representation (objectives, entities, constraints, dependencies,
+    ambiguity, risk, and discussion-vs-execution distinction) from natural-language input.
+    Purely deterministic (<1ms, 0 LLM calls).
+    """
+    text = (message or "").strip()
+    lower = text.lower()
+    is_discussion = _is_action_explanation_request(text) or bool(
+        re.search(r"\b(?:just\s+(?:explain|tell|describe|suggest)|don't\s+(?:actually\s+)?(?:run|execute|apply|do)\s+it)\b", lower)
+    )
+    is_correction = bool(_CORRECTION_RE.match(text))
+
+    constraints: list[str] = []
+    cleaned_for_obj = text
+    for pat, cname in _STRUCT_CONSTRAINT_PATTERNS:
+        if pat.search(text) and cname not in constraints:
+            constraints.append(cname)
+        if pat.search(cleaned_for_obj):
+            cleaned_for_obj = pat.sub("", cleaned_for_obj)
+    # Catch compound "without/skip/avoid <verb1> or <verb2>" negative constraints
+    for w_m in re.finditer(r"\b(?:without|skip|avoid|refrain\s+from)\s+([^.!?\n]+)", text, re.IGNORECASE):
+        w_tail = w_m.group(1).lower()
+        if re.search(r"\b(?:install\w*|pip\s+install|npm\s+install)\b", w_tail) and "NO_INSTALL" not in constraints:
+            constraints.append("NO_INSTALL")
+        if re.search(r"\b(?:download\w*|pull\w*)\b", w_tail) and "NO_DOWNLOAD" not in constraints:
+            constraints.append("NO_DOWNLOAD")
+        if re.search(r"\b(?:modif\w*|edit\w*|writ\w*|chang\w*)\b", w_tail) and "NO_MODIFY_FILES" not in constraints:
+            constraints.append("NO_MODIFY_FILES")
+        if re.search(r"\b(?:delet\w*|remov\w*|eras\w*|wip\w*)\b", w_tail) and "NO_DELETE" not in constraints:
+            constraints.append("NO_DELETE")
+    cleaned_for_obj = re.sub(r"\s*,?\s*\bbut\b\s*$", "", cleaned_for_obj, flags=re.IGNORECASE).strip(" ,;.")
+
+    cond_match = _CONDITIONAL_RE.match(cleaned_for_obj or text)
+    is_conditional = bool(cond_match)
+    dependencies: list[dict[str, Any]] = []
+    secondary_objectives: list[str] = []
+
+    if cond_match:
+        cond_expr = cond_match.group(1).strip()
+        then_act = cond_match.group(2).strip()
+        else_act = cond_match.group(3).strip() if cond_match.group(3) else None
+        primary_objective = then_act
+        dependencies.append({
+            "type": "conditional",
+            "condition": cond_expr,
+            "then": then_act,
+            "else": else_act,
+        })
+        if else_act:
+            secondary_objectives.append(else_act)
+    else:
+        clauses = [
+            c.strip(" ,;")
+            for c in re.split(r"\b(?:and\s+then|after\s+that|then)\b|;", cleaned_for_obj or text, flags=re.IGNORECASE)
+            if c.strip(" ,;")
+        ]
+        if len(clauses) == 1 and ", and " in (cleaned_for_obj or text).lower():
+            clauses = [c.strip(" ,;") for c in re.split(r",\s*and\s+", cleaned_for_obj or text, flags=re.IGNORECASE) if c.strip(" ,;")]
+        primary_objective = clauses[0] if clauses else text
+        secondary_objectives = clauses[1:]
+        for idx in range(1, len(clauses)):
+            dependencies.append({
+                "type": "sequential",
+                "step_index": idx + 1,
+                "depends_on_step": idx,
+                "action": clauses[idx],
+            })
+
+    referenced_files = list(dict.fromkeys(_FILE_TOKEN_RE.findall(text)))
+    referenced_projects: list[str] = []
+    for m in re.finditer(r"(?:[a-zA-Z]:[\\/][^\s,;\"']+|/(?:home|Users|var|tmp|opt)/[^\s,;\"']+)", text):
+        candidate = m.group(0)
+        if candidate not in referenced_files:
+            referenced_projects.append(candidate)
+    if re.search(r"\b(?:current|this|my)\s+project\b", lower) and "current_project" not in referenced_projects:
+        referenced_projects.append("current_project")
+    if re.search(r"\bother\s+(?:project|folder|repo(?:sitory)?)\b", lower) and "other_project" not in referenced_projects:
+        referenced_projects.append("other_project")
+
+    entities: list[str] = list(referenced_files)
+    for app_m in re.finditer(r"\b(vscode|vs\s*code|chrome|notepad|calculator|powershell|terminal|git|pytest)\b", lower):
+        ent = app_m.group(1)
+        if ent not in entities:
+            entities.append(ent)
+
+    op_map = [
+        ("delete", r"\b(?:delete|remove|erase|wipe|purge|clean\s+junk)\b"),
+        ("fix", r"\b(?:fix|patch|repair|resolve|apply)\b"),
+        ("summarize", r"\b(?:summarize|summarise|summary|tldr)\b"),
+        ("inspect", r"\b(?:inspect|check|analyze|analyse|audit|review|read|show|logs?)\b"),
+        ("run", r"\b(?:run|execute|pytest|build|test)\b"),
+        ("open", r"\b(?:open|launch|start)\b"),
+        ("close", r"\b(?:close|quit|exit|kill|stop)\b"),
+        ("plan", r"\b(?:plan|prepare|decompose|schedule)\b"),
+        ("search", r"\b(?:search|find|research|lookup|google)\b"),
+        ("explain", r"\b(?:explain|what\s+is|how\s+to|why|describe)\b"),
+    ]
+    requested_operation = "chat"
+    for op_name, pat_s in op_map:
+        if re.search(pat_s, lower):
+            requested_operation = op_name
+            break
+    if is_discussion and requested_operation in ("delete", "run", "open", "close", "fix"):
+        requested_operation = "explain"
+
+    ambiguity: Optional[str] = None
+    if re.match(r"^(?:please\s+)?(?:do\s+(?:it|that|this|the\s+same\s+thing)|fix\s+it|open\s+it|undo\s+that)\b", lower):
+        ambiguity = "Pronoun or underspecified target requires contextual resolution."
+    elif "other project" in lower or "other folder" in lower:
+        ambiguity = "Target 'other project/folder' requires unambiguous project context."
+
+    if is_discussion or requested_operation in ("explain", "summarize", "inspect", "search", "plan", "chat"):
+        risk_classification = "READ_ONLY" if requested_operation in ("explain", "summarize", "inspect", "search", "plan") else "LOW_RISK"
+    elif requested_operation == "delete" or any(w in lower for w in ("reset --hard", "rm -rf", "purge")):
+        risk_classification = "DESTRUCTIVE"
+    elif requested_operation in ("fix", "run", "open", "close") or any(w in lower for w in ("write", "modify", "edit", "commit", "install")):
+        risk_classification = "STATE_CHANGING"
+    else:
+        risk_classification = "LOW_RISK"
+
+    capabilities: list[str] = []
+    if intent_result is not None:
+        capabilities.append(intent_result.intent.value)
+    if referenced_files or requested_operation in ("summarize", "inspect"):
+        capabilities.append("file_analysis")
+    if requested_operation in ("run", "fix") or "test" in lower or "log" in lower:
+        capabilities.append("diagnostics")
+    if is_conditional or len(secondary_objectives) > 0:
+        capabilities.append("workflow_orchestration")
+
+    expected_outcome = (
+        f"Explain/discuss safely without executing ({primary_objective})"
+        if is_discussion
+        else f"Complete '{primary_objective}'" + (f" obeying constraints {constraints}" if constraints else "")
+    )
+
+    return StructuredIntent(
+        primary_objective=primary_objective,
+        secondary_objectives=secondary_objectives,
+        entities=entities,
+        referenced_files=referenced_files,
+        referenced_projects=referenced_projects,
+        requested_operation=requested_operation,
+        constraints=constraints,
+        dependencies=dependencies,
+        required_capabilities=list(dict.fromkeys(capabilities)),
+        ambiguity=ambiguity,
+        risk_classification=risk_classification,
+        expected_outcome=expected_outcome,
+        is_discussion_only=is_discussion,
+        is_conditional=is_conditional,
+        is_correction=is_correction,
+    )
+
+
 def _is_action_explanation_request(text: str) -> bool:
     """True when user is asking how to do an action, or explicitly instructing NOT to execute an action."""
     clean = text.strip().lower()
     if _ACTION_EXPLANATION_PAT.search(clean):
         return True
     if re.search(r"\b(?:don't|do\s+not|never)\s+(?:open|launch|run|close|execute|delete)\b.*?\b(?:just\s+tell|explain|how\s+to|just\s+show)\b", clean):
+        return True
+    if re.search(r"\b(?:what\s+does|explain\s+what)\b.*\b(?:do|mean)\b", clean):
         return True
     return False
 
@@ -1366,3 +1566,11 @@ def is_direct_conversational(text: Optional[str]) -> bool:
     if res.raw and res.raw.get("missing_target"):
         return False
     return res.intent == Intent.GENERAL_CHAT and not res.requires_tools
+
+
+def classify_structured(message: str) -> IntentResult:
+    """Classify intent and attach deterministic StructuredIntent decomposition."""
+    res = classify(message)
+    if res.structured is None:
+        res.structured = analyze_structured_intent(message, res)
+    return res

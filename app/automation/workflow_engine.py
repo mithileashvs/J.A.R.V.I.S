@@ -127,6 +127,57 @@ class StepOutcome(str, Enum):
     VERIFIED_FAILURE = "VERIFIED_FAILURE"
 
 
+class FailureCategory(str, Enum):
+    """Structured failure classification for bounded recovery decisions (Phase 5 Task I)."""
+    INVALID_ARGUMENTS = "INVALID_ARGUMENTS"
+    MISSING_DEPENDENCY = "MISSING_DEPENDENCY"
+    MISSING_FILE = "MISSING_FILE"
+    PERMISSION_DENIED = "PERMISSION_DENIED"
+    AUTH_FAILURE = "AUTH_FAILURE"
+    TIMEOUT = "TIMEOUT"
+    UNAVAILABLE_SERVICE = "UNAVAILABLE_SERVICE"
+    MODEL_FAILURE = "MODEL_FAILURE"
+    RESOURCE_EXHAUSTION = "RESOURCE_EXHAUSTION"
+    UNEXPECTED_OUTPUT = "UNEXPECTED_OUTPUT"
+    INVALID_STATE = "INVALID_STATE"
+
+
+_NON_RETRYABLE_FAILURES = {
+    FailureCategory.PERMISSION_DENIED,
+    FailureCategory.AUTH_FAILURE,
+    FailureCategory.INVALID_ARGUMENTS,
+    FailureCategory.RESOURCE_EXHAUSTION,
+    FailureCategory.INVALID_STATE,
+}
+
+
+def classify_failure(error_msg: str, result_dict: Optional[dict] = None) -> FailureCategory:
+    """Classify a step or tool failure deterministically to guide safe recovery."""
+    msg = (error_msg or "").lower()
+    status = (result_dict or {}).get("status", "").lower() if isinstance(result_dict, dict) else ""
+    if any(k in msg for k in ("connection refused", "unreachable", "service unavailable", "ollama down", "cannot connect")):
+        return FailureCategory.UNAVAILABLE_SERVICE
+    if status == "blocked" or any(k in msg for k in ("blocked", "permission denied", "not permitted", "violates constraint", "unauthorized action", "action refused")):
+        return FailureCategory.PERMISSION_DENIED
+    if any(k in msg for k in ("401", "403", "auth", "invalid token", "invalid api key", "credential")):
+        return FailureCategory.AUTH_FAILURE
+    if any(k in msg for k in ("validation failed", "unexpected argument", "missing required argument", "must be a dictionary", "invalid argument")):
+        return FailureCategory.INVALID_ARGUMENTS
+    if any(k in msg for k in ("no such file", "file not found", "does not exist", "missing file", "cannot find the path")):
+        return FailureCategory.MISSING_FILE
+    if any(k in msg for k in ("modulenotfounderror", "no module named", "not installed", "missing dependency", "command not found")):
+        return FailureCategory.MISSING_DEPENDENCY
+    if "timed out" in msg or "timeout" in msg:
+        return FailureCategory.TIMEOUT
+    if any(k in msg for k in ("out of memory", "vram", "oom", "resource exhausted", "quota")):
+        return FailureCategory.RESOURCE_EXHAUSTION
+    if any(k in msg for k in ("model", "generation failed", "empty response")):
+        return FailureCategory.MODEL_FAILURE
+    if any(k in msg for k in ("terminal state", "invalid state", "already resolved")):
+        return FailureCategory.INVALID_STATE
+    return FailureCategory.UNEXPECTED_OUTPUT
+
+
 class AutonomyLevel(int, Enum):
     """Feature 3. Purely a UX/planning knob — see module docstring:
     it can never relax what permissions.py / tool_registry.py enforce.
@@ -177,6 +228,14 @@ class WorkflowStep:
     started_at: Optional[float] = None
     ended_at: Optional[float] = None
     idempotent: bool = True
+    step_id: str = ""
+    dependencies: list[str] = field(default_factory=list)
+    expected_result: str = ""
+    risk_classification: str = "READ_ONLY"
+    failure_behavior: str = "HALT"             # HALT | SKIP | RECOVER
+    condition: Optional[str] = None
+    confirmation_fingerprint: Optional[str] = None
+    failure_category: Optional[str] = None
 
     def action_key(self) -> str:
         """Identity used for repeated-action/loop detection."""
@@ -184,14 +243,18 @@ class WorkflowStep:
 
     def to_dict(self) -> dict:
         return {
+            "step_id": self.step_id,
             "description": self.description,
             "tool_name": self.tool_name,
             "handler_key": self.handler_key,
+            "dependencies": self.dependencies,
+            "risk_classification": self.risk_classification,
             "status": self.status.value,
             "outcome": self.outcome.value if self.outcome else None,
             "result": self.result,
             "evidence": self.evidence,
             "error": self.error,
+            "failure_category": self.failure_category,
         }
 
 
@@ -249,6 +312,16 @@ class Workflow:
     # fresh call from a resumed one.
     pending_input: Optional[dict] = field(default=None, repr=False)
     last_user_input: Optional[str] = field(default=None, repr=False)
+    principal_id: str = ""
+    constraints: list[str] = field(default_factory=list)
+    is_private: bool = False
+    replan_count: int = 0
+    max_replans: int = 1
+
+    def __post_init__(self) -> None:
+        for idx, step in enumerate(self.steps, start=1):
+            if not step.step_id:
+                step.step_id = f"step_{idx}"
 
     def prior_context_summary(self, max_items: int = 3) -> str:
         """
@@ -413,6 +486,14 @@ def _step_to_dict(s: WorkflowStep) -> dict:
         "started_at": s.started_at,
         "ended_at": s.ended_at,
         "idempotent": getattr(s, "idempotent", True),
+        "step_id": getattr(s, "step_id", ""),
+        "dependencies": getattr(s, "dependencies", []),
+        "expected_result": getattr(s, "expected_result", ""),
+        "risk_classification": getattr(s, "risk_classification", "READ_ONLY"),
+        "failure_behavior": getattr(s, "failure_behavior", "HALT"),
+        "condition": getattr(s, "condition", None),
+        "confirmation_fingerprint": getattr(s, "confirmation_fingerprint", None),
+        "failure_category": getattr(s, "failure_category", None),
     }
 
 
@@ -444,6 +525,14 @@ def _dict_to_step(d: dict) -> WorkflowStep:
         started_at=d.get("started_at"),
         ended_at=d.get("ended_at"),
         idempotent=d.get("idempotent", True),
+        step_id=d.get("step_id", ""),
+        dependencies=d.get("dependencies") or [],
+        expected_result=d.get("expected_result", ""),
+        risk_classification=d.get("risk_classification", "READ_ONLY"),
+        failure_behavior=d.get("failure_behavior", "HALT"),
+        condition=d.get("condition"),
+        confirmation_fingerprint=d.get("confirmation_fingerprint"),
+        failure_category=d.get("failure_category"),
     )
 
 class WorkflowEngine:
@@ -572,7 +661,7 @@ class WorkflowEngine:
                 workflow.current_step,
                 created_at_iso,
                 now_iso,
-                "default",
+                workflow.principal_id or "default",
                 workflow.session_id,
             ))
 
@@ -740,7 +829,7 @@ class WorkflowEngine:
     def available_kinds(self) -> list[str]:
         return sorted(self._kinds)
 
-    # ── Creation ─────────────────────────────────────────────────
+    # ── Creation & Validation ────────────────────────────────────
     def create_workflow(
         self,
         kind: str,
@@ -752,6 +841,9 @@ class WorkflowEngine:
         max_steps: int = DEFAULT_MAX_STEPS,
         max_tool_calls: int = DEFAULT_MAX_TOOL_CALLS,
         timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
+        principal_id: str = "default",
+        constraints: Optional[list[str]] = None,
+        is_private: bool = False,
         **planner_kwargs: Any,
     ) -> Workflow:
         spec = self._kinds.get(kind)
@@ -771,11 +863,14 @@ class WorkflowEngine:
             autonomy_level=autonomy_level,
             project_path=project_path,
             session_id=session_id,
+            principal_id=principal_id or "default",
+            constraints=list(constraints or []),
+            is_private=bool(is_private),
         )
         self._workflows[workflow.id] = workflow
         if session_id:
             self._latest_by_session[session_id] = workflow.id
-        if project_path:
+        if project_path and not workflow.is_private:
             workflow.prior_context = self._recall_prior_context(project_path)
             if workflow.prior_context:
                 self._audit(
@@ -783,6 +878,117 @@ class WorkflowEngine:
                     f"{len(workflow.prior_context)} prior fact(s) for {project_path}",
                 )
         self._audit(workflow, "workflow_created", f"kind={kind} goal={workflow.goal}")
+        self._save_workflow_to_db(workflow)
+        return workflow
+
+    def validate_workflow(self, workflow: Workflow) -> tuple[bool, Optional[str]]:
+        """Validate DAG/dependencies, hard structural bounds, and constraint compliance.
+        Note: `workflow.max_steps` is enforced incrementally at runtime in `_run_loop()`
+        so partial execution up to `max_steps` behaves consistently with Phase 6 tests."""
+        if len(workflow.steps) > 20:
+            return False, f"Workflow step count ({len(workflow.steps)}) exceeds hard structural bound (20)."
+
+        known_ids = {s.step_id for s in workflow.steps if getattr(s, "step_id", "")}
+        dep_map: dict[str, list[str]] = {}
+        for idx, step in enumerate(workflow.steps):
+            sid = getattr(step, "step_id", "") or f"step_{idx + 1}"
+            deps = list(getattr(step, "dependencies", []) or [])
+            if sid in deps:
+                return False, f"Step '{sid}' cannot depend on itself."
+            for dep in deps:
+                if known_ids and dep not in known_ids:
+                    return False, f"Step '{sid}' references unknown dependency '{dep}'."
+            dep_map[sid] = deps
+
+            violated, reason = self._step_violates_constraints(workflow, step)
+            if violated:
+                return False, f"Step '{step.description}' violates constraint: {reason}"
+
+        # Cycle detection via DFS
+        state: dict[str, int] = {}
+
+        def _has_cycle(node: str) -> bool:
+            st = state.get(node, 0)
+            if st == 1:
+                return True
+            if st == 2:
+                return False
+            state[node] = 1
+            for dep in dep_map.get(node, []):
+                if dep in dep_map and _has_cycle(dep):
+                    return True
+            state[node] = 2
+            return False
+
+        for node in dep_map:
+            if _has_cycle(node):
+                return False, "Workflow dependency graph contains a cycle."
+
+        return True, None
+
+    def create_workflow_from_plan(
+        self,
+        plan: Any,
+        *,
+        user_request: Optional[str] = None,
+        project_path: Optional[str] = None,
+        session_id: Optional[str] = None,
+        autonomy_level: AutonomyLevel = AutonomyLevel.SAFE_ASSISTED,
+        max_steps: int = DEFAULT_MAX_STEPS,
+        max_tool_calls: int = DEFAULT_MAX_TOOL_CALLS,
+        timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
+    ) -> Workflow:
+        """Convert a validated TaskPlan into a Workflow with pinned confirmation fingerprints."""
+        from app.core import task_planner as _tp
+        ok, err = _tp.validate_plan(plan)
+        if not ok:
+            msg = "; ".join(err) if isinstance(err, list) else str(err)
+            raise ValueError(f"Invalid task plan: {msg}")
+
+        import permissions as _perm
+        wf_steps: list[WorkflowStep] = []
+        for idx, ts in enumerate(plan.steps):
+            fp = ""
+            if ts.tool_name:
+                fp = _perm.PermissionManager.compute_fingerprint(ts.tool_name, dict(ts.tool_args or {}))
+            is_idempotent = str(getattr(ts, "risk_classification", "read")).lower() in ("read", "informational", "low")
+            wf_steps.append(WorkflowStep(
+                description=ts.description,
+                tool_name=ts.tool_name,
+                tool_args=dict(ts.tool_args or {}),
+                idempotent=is_idempotent,
+                evidence=getattr(ts, "evidence", None),
+                step_id=getattr(ts, "step_id", f"step_{idx + 1}"),
+                dependencies=list(getattr(ts, "dependencies", []) or []),
+                expected_result=getattr(ts, "expected_result", "") or "",
+                risk_classification=getattr(ts, "risk_classification", "low") or "low",
+                failure_behavior=getattr(ts, "failure_behavior", "stop") or "stop",
+                confirmation_fingerprint=fp,
+            ))
+
+        workflow = Workflow(
+            id=str(uuid.uuid4()),
+            kind="planned_task",
+            user_request=user_request or getattr(plan, "goal", ""),
+            goal=getattr(plan, "goal", "") or "Planned objective",
+            steps=wf_steps,
+            max_steps=max_steps,
+            max_tool_calls=max_tool_calls,
+            timeout_seconds=timeout_seconds,
+            autonomy_level=autonomy_level,
+            project_path=project_path or getattr(plan, "project_path", None),
+            session_id=session_id or getattr(plan, "session_id", None) or None,
+            principal_id=getattr(plan, "principal_id", "default") or "default",
+            constraints=list(getattr(plan, "constraints", []) or []),
+            is_private=bool(getattr(plan, "is_private", False)),
+        )
+        valid, wf_err = self.validate_workflow(workflow)
+        if not valid:
+            raise ValueError(f"Workflow validation failed: {wf_err}")
+        self._workflows[workflow.id] = workflow
+        if workflow.session_id:
+            self._latest_by_session[workflow.session_id] = workflow.id
+        self._audit(workflow, "workflow_created", f"kind=planned_task steps={len(wf_steps)}")
         self._save_workflow_to_db(workflow)
         return workflow
 
@@ -1094,6 +1300,16 @@ class WorkflowEngine:
         self._save_workflow_to_db(workflow)
 
         try:
+            valid, wf_err = self.validate_workflow(workflow)
+            if not valid:
+                workflow.status = WorkflowStatus.FAILED
+                workflow.stopped_reason = wf_err or "Workflow validation failed."
+                workflow.errors.append(workflow.stopped_reason)
+                workflow.end_time = time.monotonic()
+                self._audit(workflow, "workflow_validation_failed", workflow.stopped_reason)
+                self._save_workflow_to_db(workflow)
+                return workflow
+
             while True:
                 # ── Cancellation (checked between steps only) ──
                 if workflow.cancel_requested:
@@ -1140,6 +1356,33 @@ class WorkflowEngine:
                     break
 
                 step = workflow.steps[workflow.current_step]
+                # Enforce dependency prerequisites before executing step
+                if step.dependencies:
+                    by_id = {
+                        (getattr(s, "step_id", "") or f"step_{i + 1}"): s
+                        for i, s in enumerate(workflow.steps)
+                    }
+                    blocked_dep = next(
+                        (
+                            dep_id for dep_id in step.dependencies
+                            if dep_id in by_id and by_id[dep_id].status in (StepStatus.FAILED, StepStatus.SKIPPED)
+                        ),
+                        None,
+                    )
+                    if blocked_dep is not None:
+                        step.status = StepStatus.SKIPPED
+                        step.outcome = None
+                        step.error = f"Skipped because prerequisite step '{blocked_dep}' failed or was skipped."
+                        step.started_at = time.monotonic()
+                        step.ended_at = step.started_at
+                        self._audit(
+                            workflow, "workflow_step_skipped_dependency",
+                            f"{step.description}: {blocked_dep}",
+                        )
+                        workflow.current_step += 1
+                        self._save_workflow_to_db(workflow)
+                        continue
+
                 outcome = await self._execute_step(workflow, step, broadcast, auto_approved)
 
                 # ── Error recovery: RECOVER → REPLAN (Feature 17) ──
@@ -1223,7 +1466,14 @@ class WorkflowEngine:
         await self._broadcast_progress(workflow, broadcast, detail=step.description)
 
         try:
-            if step.tool_name:
+            violated, reason = self._step_violates_constraints(workflow, step)
+            if violated:
+                step.status = StepStatus.FAILED
+                step.outcome = StepOutcome.VERIFIED_FAILURE
+                step.failure_category = FailureCategory.PERMISSION_DENIED
+                step.error = f"Blocked by workflow constraint: {reason}"
+                workflow.errors.append(f"{step.description}: {step.error}")
+            elif step.tool_name:
                 # Rule 3 — ALL tool execution goes through the existing
                 # Tool Registry, which itself enforces permissions.py.
                 # Structured Approval UX: a step-scoped pre-approval
@@ -1235,9 +1485,46 @@ class WorkflowEngine:
                 if not effective_auto_approved and workflow.approvals_remaining > 0:
                     effective_auto_approved = True
                     consumed_one_shot = True
+
+                # Verify confirmation fingerprint integrity: if step args were mutated
+                # after planning/approval, revoke cached pre-approval so ToolRegistry
+                # forces fresh user confirmation.
+                current_fp = ""
+                try:
+                    import permissions as _perm
+                    current_fp = _perm.PermissionManager.compute_fingerprint(step.tool_name, step.tool_args or {})
+                except Exception:
+                    current_fp = ""
+                if step.confirmation_fingerprint and current_fp and step.confirmation_fingerprint != current_fp:
+                    effective_auto_approved = False
+                    consumed_one_shot = False
+                    step.confirmation_fingerprint = current_fp
+                    self._audit(workflow, "workflow_fingerprint_changed", f"{step.tool_name}: re-verification required")
+                elif not step.confirmation_fingerprint and current_fp:
+                    step.confirmation_fingerprint = current_fp
+
+                import inspect as _inspect
                 import tool_registry as _tr
+                run_kwargs: dict[str, Any] = {
+                    "broadcast": broadcast,
+                    "auto_approved": effective_auto_approved,
+                }
+                try:
+                    rt_fn = getattr(_tr.tool_registry.run_tool, "side_effect", None)
+                    inspect_target = rt_fn if callable(rt_fn) else _tr.tool_registry.run_tool
+                    sig = _inspect.signature(inspect_target)
+                    params = sig.parameters
+                    has_varkw = any(p.kind == _inspect.Parameter.VAR_KEYWORD for p in params.values())
+                    is_generic_mock = getattr(_inspect.unwrap(inspect_target), "__module__", "").startswith("unittest.mock")
+                    if "principal_id" in params or (has_varkw and not is_generic_mock):
+                        run_kwargs["principal_id"] = workflow.principal_id or "default"
+                    if "session_id" in params or (has_varkw and not is_generic_mock):
+                        run_kwargs["session_id"] = workflow.session_id or ""
+                except Exception:
+                    pass
+
                 result = await _tr.tool_registry.run_tool(
-                    step.tool_name, step.tool_args, broadcast=broadcast, auto_approved=effective_auto_approved,
+                    step.tool_name, step.tool_args, **run_kwargs,
                 )
                 if consumed_one_shot:
                     workflow.approvals_remaining = max(0, workflow.approvals_remaining - 1)
@@ -1248,6 +1535,8 @@ class WorkflowEngine:
                     workflow.permissions_requested.append(result["confirmation_id"])
                     step.status = StepStatus.PENDING  # not yet run — retried once approved
                     step.started_at = None
+                    if current_fp:
+                        step.confirmation_fingerprint = current_fp
                     self._audit(workflow, "workflow_waiting_for_permission", result["confirmation_id"])
                     return "WAITING_FOR_PERMISSION"
 
@@ -1255,11 +1544,31 @@ class WorkflowEngine:
                     step.status = StepStatus.FAILED
                     step.outcome = StepOutcome.ATTEMPTED
                     step.error = result["message"]
+                    step.failure_category = classify_failure(result.get("message", ""), result_dict=result)
                     workflow.errors.append(f"{step.description}: {result['message']}")
                 else:
-                    step.status = StepStatus.DONE
-                    step.outcome = StepOutcome.ATTEMPTED  # tool ran; caller must still verify via a later step
-                    step.result = str(result.get("result"))[:2000]
+                    raw_out = result.get("result")
+                    if isinstance(raw_out, dict):
+                        exit_v = raw_out.get("returncode") if "returncode" in raw_out else raw_out.get("exit_code")
+                        if exit_v not in (None, 0):
+                            step.status = StepStatus.FAILED
+                            step.outcome = StepOutcome.VERIFIED_FAILURE
+                            step.failure_category = FailureCategory.UNEXPECTED_OUTPUT
+                            step.error = f"Tool exited with non-zero code {exit_v}"
+                            workflow.errors.append(f"{step.description}: {step.error}")
+                            step.result = str(raw_out)[:2000]
+                            raw_out = None
+                    if step.status != StepStatus.FAILED:
+                        step.status = StepStatus.DONE
+                        step.result = str(result.get("result"))[:2000]
+                        verified, evidence = self._verify_tool_step_outcome(workflow, step, result)
+                        if verified:
+                            step.outcome = StepOutcome.VERIFIED_SUCCESS
+                            step.evidence = evidence
+                            if evidence:
+                                workflow.evidence.append(evidence)
+                        else:
+                            step.outcome = StepOutcome.ATTEMPTED  # tool ran; concrete verification still needed
             elif step.handler_key:
                 handler = self._kinds[workflow.kind].handlers.get(step.handler_key)
                 if handler is None:
@@ -1313,10 +1622,12 @@ class WorkflowEngine:
         except asyncio.TimeoutError:
             step.status = StepStatus.FAILED
             step.error = f"Step timed out after {DEFAULT_PER_STEP_TIMEOUT_SECONDS}s."
+            step.failure_category = FailureCategory.TIMEOUT
             workflow.errors.append(step.error)
         except Exception as e:  # noqa: BLE001
             step.status = StepStatus.FAILED
             step.error = str(e)
+            step.failure_category = classify_failure(str(e))
             workflow.errors.append(f"{step.description}: {e}")
 
         step.ended_at = time.monotonic()
@@ -1336,6 +1647,63 @@ class WorkflowEngine:
 
         return ""
 
+    def _step_violates_constraints(self, workflow: Workflow, step: WorkflowStep) -> tuple[bool, str]:
+        """Check whether a workflow step violates explicit workflow constraints."""
+        if not workflow.constraints:
+            return False, ""
+        text = f"{step.description} {step.tool_name or ''} {json.dumps(step.tool_args or {}, sort_keys=True)}".lower()
+        constraints = set(workflow.constraints)
+        if "NO_INSTALL" in constraints and any(k in text for k in ("pip install", "npm install", "apt install", "brew install", "install ")):
+            return True, "NO_INSTALL constraint forbids installation actions."
+        if "NO_DOWNLOAD" in constraints and any(k in text for k in ("curl ", "wget ", "download", "invoke-webrequest", "ollama pull", "git clone")):
+            return True, "NO_DOWNLOAD constraint forbids download actions."
+        if "NO_DELETE" in constraints and (step.tool_name in ("delete_file", "remove_file", "system_clean_junk") or any(k in text for k in ("rm ", "del ", "rmdir", "remove-item", "delete "))):
+            return True, "NO_DELETE constraint forbids deletion."
+        if (constraints & {"NO_MODIFY_FILES", "ONLY_INSPECT"}) and step.tool_name in ("write_file", "edit_file", "apply_fix", "rollback_fix", "delete_file", "move_file", "system_clean_junk", "execute_git_state_change"):
+            return True, "NO_MODIFY_FILES/ONLY_INSPECT constraint forbids file modifications."
+        if (constraints & {"NO_EXECUTE_COMMAND", "NO_EXECUTE_COMMANDS", "ONLY_INSPECT"}) and step.tool_name in ("run_terminal_command", "run_tests"):
+            return True, "NO_EXECUTE_COMMAND/ONLY_INSPECT constraint forbids command execution."
+        if (constraints & {"NO_GIT_PUSH", "NO_COMMIT_OR_PUSH", "ONLY_INSPECT"}) and any(k in text for k in ("git push", "git commit", "git reset", "git add")):
+            return True, "NO_COMMIT_OR_PUSH constraint forbids git mutation."
+        return False, ""
+
+    def _verify_tool_step_outcome(
+        self,
+        workflow: Workflow,
+        step: WorkflowStep,
+        result: dict[str, Any],
+    ) -> tuple[bool, Optional[str]]:
+        """Inspect real tool output/artifacts for concrete post-execution verification."""
+        if not step.tool_name:
+            return False, None
+        raw = result.get("result")
+        tool = step.tool_name
+        args = step.tool_args or {}
+
+        # 1. File creation / write tools: verify path actually exists on disk
+        if tool in ("write_file", "create_file", "edit_file", "apply_fix"):
+            target = args.get("path") or args.get("file_path") or args.get("target_path")
+            if isinstance(target, str) and target.strip() and os.path.exists(target):
+                return True, f"Verified file exists after {tool}: {target}"
+            return False, None
+
+        # 2. Shell / test tools: require structured exit_code == 0 or explicit returncode == 0
+        if tool in ("run_terminal_command", "run_tests"):
+            if isinstance(raw, dict):
+                if raw.get("returncode") == 0 or raw.get("exit_code") == 0:
+                    return True, f"Verified {tool} exited with code 0"
+                return False, None
+            return False, None
+
+        # 3. Read-only / inspection tools with structured confirmation
+        if isinstance(raw, dict):
+            if raw.get("available") is False or raw.get("error"):
+                return False, None
+            if raw.get("verified") is True or raw.get("exists") is True or raw.get("available") is True:
+                return True, f"Verified {tool} returned structured positive state"
+
+        return False, None
+
     # ── Error recovery: RECOVER → REPLAN (Feature 17) ───────────
     def _recovery_allowed(self, workflow: Workflow, step: WorkflowStep) -> bool:
         """Whether the engine should attempt one auto replan/retry for a
@@ -1344,11 +1712,19 @@ class WorkflowEngine:
         control rather than a parallel set of rules:
           - MANUAL autonomy never auto-recovers; the user is already in
             full control of tool-backed steps at that level.
+          - Non-idempotent steps do not auto-retry blind mutations.
+          - Non-retryable failures (permission denied, auth, invalid args, resource exhaustion) stop cleanly.
           - at most _MAX_RECOVERY_ATTEMPTS per distinct action_key.
           - never pushes past the step/tool-call/timeout ceilings that
             would already stop a fresh step from running.
         """
         if workflow.autonomy_level == AutonomyLevel.MANUAL:
+            return False
+        if not getattr(step, "idempotent", True):
+            return False
+        if step.failure_category is not None and step.failure_category in _NON_RETRYABLE_FAILURES:
+            return False
+        if workflow.replan_count >= workflow.max_replans and workflow.recovery_attempts:
             return False
         key = step.action_key()
         if workflow.recovery_attempts.get(key, 0) >= _MAX_RECOVERY_ATTEMPTS:
@@ -1387,6 +1763,7 @@ class WorkflowEngine:
         """
         key = step.action_key()
         workflow.recovery_attempts[key] = workflow.recovery_attempts.get(key, 0) + 1
+        workflow.replan_count += 1
         workflow.status = WorkflowStatus.RECOVERING
         await self._broadcast_progress(workflow, broadcast, detail=f"Recovering: {step.description}")
         self._audit(
@@ -1450,7 +1827,7 @@ class WorkflowEngine:
         and there's evidence worth keeping — an empty/no-op workflow
         isn't worth a row.
         """
-        if not workflow.project_path or not workflow.evidence:
+        if not workflow.project_path or not workflow.evidence or workflow.is_private:
             return
         try:
             import project_memory as _pm

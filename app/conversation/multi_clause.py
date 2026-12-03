@@ -92,6 +92,22 @@ _NEGATIVE_CONSTRAINT_PATTERNS = [
         "ONLY_INSPECT",
         "only inspect / without changing files",
     ),
+    (
+        re.compile(
+            r"\b(?:don't|do\s+not|never|without)\s+(?:install\w*|pip\s+install|npm\s+install)(?:\s+(?:anything|packages?|dependencies|models?))?\b",
+            re.IGNORECASE,
+        ),
+        "NO_INSTALL",
+        "do not install anything",
+    ),
+    (
+        re.compile(
+            r"\b(?:don't|do\s+not|never|without)\s+(?:download\w*|pull\w*)(?:\s+(?:anything|models?|files?))?\b",
+            re.IGNORECASE,
+        ),
+        "NO_DOWNLOAD",
+        "do not download anything",
+    ),
 ]
 
 
@@ -231,10 +247,36 @@ def violates_constraint(clause: str, constraints: list[dict[str, str]]) -> tuple
             if any(w in lower for w in ("apply fix", "apply_fix", "apply it", "apply changes")):
                 return True, desc
         elif key == "ONLY_INSPECT":
-            if any(w in lower for w in ("apply", "modify", "delete", "write", "commit", "push", "stage", "git add")):
+            if any(w in lower for w in ("apply", "modify", "delete", "write", "commit", "push", "stage", "git add", "install")):
+                return True, desc
+        elif key == "NO_INSTALL":
+            if any(w in lower for w in ("pip install", "npm install", "apt install", "brew install", "install ")):
+                return True, desc
+        elif key == "NO_DOWNLOAD":
+            if any(w in lower for w in ("download", "wget ", "curl ", "ollama pull", "git clone")):
                 return True, desc
 
     return False, ""
+
+
+def parse_conditional_instruction(text: str) -> Optional[dict[str, Optional[str]]]:
+    """
+    Parse conditional instructions such as 'If the tests pass, prepare a summary'
+    or 'If X succeeds, run Y, otherwise report Z'.
+    Returns None if the text is not conditional.
+    """
+    m = re.match(
+        r"^\s*if\s+(.+?)(?:,\s*(?:then\s+)?|\s+then\s+)(.+?)(?:\s*(?:,?\s*(?:else|otherwise)\s*,?\s*(.+)))?$",
+        (text or "").strip(),
+        re.IGNORECASE,
+    )
+    if not m:
+        return None
+    return {
+        "condition": m.group(1).strip(),
+        "then_clause": m.group(2).strip(),
+        "else_clause": m.group(3).strip() if m.group(3) else None,
+    }
 
 
 def check_clause_action_verb(clause: str) -> bool:

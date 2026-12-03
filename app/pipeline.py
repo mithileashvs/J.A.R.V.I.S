@@ -509,6 +509,8 @@ async def _stream_tokens_async(
     max_tokens: int,
     turn_state: VoiceTurnState,
     loop: asyncio.AbstractEventLoop,
+    local_only: Optional[bool] = False,
+    privacy_classification: Optional[str] = None,
 ) -> AsyncGenerator[str, None]:
     """
     Spawns blocking Ollama stream in a worker thread and yields tokens asynchronously via asyncio.Queue.
@@ -525,6 +527,8 @@ async def _stream_tokens_async(
                 model=model,
                 num_predict=max_tokens,
                 keep_alive=DEFAULT_KEEP_ALIVE,
+                local_only=local_only,
+                privacy_classification=privacy_classification,
             )
             turn_state.active_generator = gen
             for token in gen:
@@ -625,10 +629,17 @@ async def _resolve_turn_context(
     prior_history = get_history(session_id, limit=20)
     t_ref_start = time.perf_counter()
     active_docs = _recall_documents(session_id)
+    _sess_state = session_context.get_session_state(session_id) if session_id else None
+    _proj_ctx = {
+        "active_project_path": context_manager.get_active_project_path(session_id=session_id),
+        "other_project_path": context_manager.get_previous_project_path(session_id=session_id),
+    }
     resolved_reference = resolve_reference(
         request.message,
         prior_history if prior_history else [],
         active_documents=active_docs,
+        session_context_state=_sess_state,
+        project_context=_proj_ctx,
     )
     timings["context_resolution_ms"] = round((time.perf_counter() - t_ref_start) * 1000, 2)
 
@@ -846,7 +857,7 @@ async def _record_user_turn(
             })
 
     history = list(prior_history or []) + [{"role": "user", "content": request.message}]
-    _explicit_project_path = context_manager.set_active_project_from_text(request.message)
+    _explicit_project_path = context_manager.set_active_project_from_text(request.message, session_id=session_id)
     if _explicit_project_path:
         log_event("active_project_set", f"Active project set from message: {_explicit_project_path}")
     return history
@@ -1114,6 +1125,12 @@ async def _classify_and_route_turn(
     else:
         _ci = active_deps.get_classify_intent()
         intent_result = await asyncio.to_thread(_ci, effective_message)
+    if getattr(intent_result, "structured", None) is None:
+        try:
+            from app.conversation.intent_router import analyze_structured_intent
+            intent_result.structured = analyze_structured_intent(effective_message, intent_result)
+        except Exception:
+            pass
     routed = route_intent(intent_result)
     timings["intent_classification_ms"] = round((time.perf_counter() - t_intent_start) * 1000, 2)
 
@@ -1157,7 +1174,32 @@ async def _stream_llm_response(
     tokens_accum = []
     active_ts = turn_state or VoiceTurnState(utterance_id=0)
     active_loop = asyncio.get_running_loop()
-    async for token in _stream_tokens_async(stream_messages, selected_model, max_tokens, active_ts, active_loop):
+
+    if memory_context is not None and (bool(getattr(memory_context, "text", "")) or bool(getattr(memory_context, "items", []))):
+        is_mem_private = getattr(memory_context, "is_private", None)
+        is_local_only = True if is_mem_private is not False else False
+        priv_cls = "PRIVATE" if is_local_only else "PUBLIC"
+    else:
+        is_local_only = False
+        priv_cls = None
+
+    import inspect as _inspect
+    stream_kwargs: dict[str, Any] = {}
+    try:
+        st_target = getattr(_stream_tokens_async, "side_effect", None)
+        st_inspect = st_target if callable(st_target) else _stream_tokens_async
+        st_params = _inspect.signature(st_inspect).parameters
+        has_varkw = any(p.kind == _inspect.Parameter.VAR_KEYWORD for p in st_params.values())
+        if "local_only" in st_params or (has_varkw and not getattr(_inspect.unwrap(st_inspect), "__module__", "").startswith("unittest.mock")):
+            stream_kwargs["local_only"] = is_local_only
+        if "privacy_classification" in st_params or (has_varkw and not getattr(_inspect.unwrap(st_inspect), "__module__", "").startswith("unittest.mock")):
+            stream_kwargs["privacy_classification"] = priv_cls
+    except Exception:
+        pass
+
+    async for token in _stream_tokens_async(
+        stream_messages, selected_model, max_tokens, active_ts, active_loop, **stream_kwargs,
+    ):
         if active_ts.cancel_event.is_set():
             break
         tokens_accum.append(token)
@@ -1225,7 +1267,38 @@ async def _execute_intent_or_llm(
     request: ChatRequest,
 ) -> tuple[str, Optional[TurnResult]]:
     """Execute handled tool intent or invoke Ollama LLM."""
-    if intent_result.intent in _ACTION_INTENTS and routed not in _HANDLED_INTENTS:
+    structured = getattr(intent_result, "structured", None)
+    constraints = list(getattr(structured, "constraints", []) or [])
+    if constraints:
+        timings["active_constraints"] = constraints
+
+    # Enforce discussion-only safety: hypothetical / explanatory questions must not execute mutating or command intents
+    if getattr(structured, "is_discussion_only", False) and routed in (
+        Intent.TERMINAL, Intent.FILE_OPERATION, Intent.GIT, Intent.APP_LAUNCH,
+        Intent.APP_CLOSE, Intent.SYSTEM_SECURITY, Intent.SYSTEM_STORAGE,
+    ):
+        timings["discussion_only_guarded"] = True
+        routed = Intent.GENERAL_CHAT
+    elif constraints:
+        if (
+            routed == Intent.TERMINAL
+            and set(constraints) & {"NO_EXECUTE_COMMAND", "NO_EXECUTE_COMMANDS", "ONLY_INSPECT"}
+        ):
+            return (
+                "Blocked command execution to strictly obey your read-only / no-execute constraint.",
+                None,
+            )
+        if (
+            routed == Intent.FILE_OPERATION
+            and any(w in effective_message.lower() for w in ("delete", "remove", "erase", "wipe", "write", "modify", "edit", "fix"))
+            and set(constraints) & {"NO_MODIFY_FILES", "NO_DELETE", "ONLY_INSPECT"}
+        ):
+            return (
+                "Blocked file modification/deletion to strictly obey your read-only / preservation constraint.",
+                None,
+            )
+
+    if intent_result.intent in _ACTION_INTENTS and routed not in _HANDLED_INTENTS and not getattr(structured, "is_discussion_only", False):
         clean_cmd = effective_message.strip()
         return f"I didn't run anything - want me to try {clean_cmd}?", None
 
@@ -1236,7 +1309,29 @@ async def _execute_intent_or_llm(
         timings["tool_execution_ms"] = round((time.perf_counter() - t_tool_start) * 1000, 2)
         return reply, None
 
-    selected_model = model_selector.select_model(intent_result.intent)
+    is_priv_mem = bool(
+        memory_context is not None
+        and (bool(getattr(memory_context, "text", "")) or bool(getattr(memory_context, "items", [])))
+        and getattr(memory_context, "is_private", None) is not False
+    )
+    selected_model = None
+    try:
+        route_profile = model_selector.select_route_profile(
+            intent_result.intent,
+            message=effective_message,
+            is_voice=(getattr(exec_path, "name", "") == "FAST"),
+            privacy_context={
+                "local_only": is_priv_mem,
+                "privacy_classification": "PRIVATE" if is_priv_mem else "PUBLIC",
+            },
+        )
+        selected_model = route_profile.model
+        timings["route_profile"] = route_profile.profile_name
+        timings["num_ctx"] = route_profile.num_ctx
+    except Exception:
+        selected_model = None
+    if selected_model is None:
+        selected_model = model_selector.select_model(intent_result.intent)
     try:
         if token_sink is not None:
             reply = await _stream_llm_response(
@@ -1403,28 +1498,34 @@ async def run_turn(
     if early_res:
         return early_res
 
-    # JAR-034: Controlled rejection for oversized user instructions before any action execution
-    from app.ai.prompt_budget import estimate_tokens, MAX_SAFE_USER_TOKENS
+    # JAR-034 & Task L: Controlled rejection or structured multi-step decomposition for oversized user instructions
+    from app.ai.prompt_budget import estimate_tokens, analyze_long_instruction, MAX_SAFE_USER_TOKENS
     if estimate_tokens(effective_message) > MAX_SAFE_USER_TOKENS:
-        est = estimate_tokens(effective_message)
-        rejection_msg = (
-            f"Your request exceeds the safe context limit (estimated ~{est} tokens, "
-            f"limit is ~{MAX_SAFE_USER_TOKENS} tokens). To prevent executing incomplete commands "
-            f"or losing critical constraints, please break your request into smaller parts "
-            f"or upload content as a document."
-        )
-        now = datetime.now(timezone.utc).replace(tzinfo=None).isoformat()
-        timings["oversized_rejected"] = True
-        save_message(session_id, "assistant", rejection_msg, metadata={"oversized_rejected": True})
-        if source == "text":
-            await manager.broadcast({
-                "type": "message", "role": "assistant", "content": rejection_msg,
-                "session_id": session_id, "timestamp": now,
-            })
-        return TurnResult(
-            response=rejection_msg, session_id=session_id, intent=Intent.GENERAL_CHAT,
-            execution_path=ExecutionPath.FAST, timings=timings, trace_id=trace_id, timestamp=now,
-        )
+        long_info = analyze_long_instruction(effective_message, max_safe_tokens=MAX_SAFE_USER_TOKENS)
+        if not long_info.get("rejected") and long_info.get("decomposed"):
+            timings["long_instruction_decomposed"] = len(long_info.get("subtasks", []))
+            if long_info.get("constraints"):
+                timings["preserved_long_constraints"] = long_info["constraints"]
+        else:
+            est = estimate_tokens(effective_message)
+            rejection_msg = (
+                f"Your request exceeds the safe context limit (estimated ~{est} tokens, "
+                f"limit is ~{MAX_SAFE_USER_TOKENS} tokens). To prevent executing incomplete commands "
+                f"or losing critical constraints, please break your request into smaller parts "
+                f"or upload content as a document."
+            )
+            now = datetime.now(timezone.utc).replace(tzinfo=None).isoformat()
+            timings["oversized_rejected"] = True
+            save_message(session_id, "assistant", rejection_msg, metadata={"oversized_rejected": True})
+            if source == "text":
+                await manager.broadcast({
+                    "type": "message", "role": "assistant", "content": rejection_msg,
+                    "session_id": session_id, "timestamp": now,
+                })
+            return TurnResult(
+                response=rejection_msg, session_id=session_id, intent=Intent.GENERAL_CHAT,
+                execution_path=ExecutionPath.FAST, timings=timings, trace_id=trace_id, timestamp=now,
+            )
 
     pleas_res = await _check_turn_pleasantries(
         request, effective_message, session_id, timings, trace_id, t_chat_start

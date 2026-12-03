@@ -145,6 +145,11 @@ class SessionContextStore:
 session_context_store = SessionContextStore()
 
 
+def get_session_state(session_id: str) -> SessionState:
+    """Return mutable session state for a session ID."""
+    return session_context_store.get_session_state(session_id)
+
+
 def get_context(
     session_id: str,
     fact_query: Optional[str] = None,

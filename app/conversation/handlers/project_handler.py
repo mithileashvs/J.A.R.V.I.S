@@ -135,10 +135,20 @@ async def handle_planning(
                 f"({result.stopped_reason or result.status.value}):\n\n{result.to_report()}"
             )
         else:
-            return (
-                "Can put together a plan for a hackathon environment or exam prep so far. "
-                "Which did you have in mind?"
-            )
+            import re as _re
+            if _re.match(r"^(?:(?:please\s+)?(?:make|create|build)\s+(?:me\s+)?a\s+plan|plan)$", lower.strip(" .?!")):
+                return (
+                    "Can put together a plan for a hackathon environment or exam prep so far. "
+                    "Which did you have in mind?"
+                )
+            else:
+                ctx = context_manager.gather(session_id=session_id)
+                plan = task_planner.decompose_objective(
+                    user_message,
+                    context=ctx,
+                    memory_context=memory_context,
+                    session_id=session_id,
+                )
     except ValueError as e:
         return say("err_generic", error=f"could not build plan: {e}")
     confirmation_note = (

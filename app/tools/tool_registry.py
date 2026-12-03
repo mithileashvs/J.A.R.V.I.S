@@ -1526,3 +1526,191 @@ def _build_default_registry() -> None:
 
 
 _build_default_registry()
+
+
+# ── Phase 5: Structured Tool Selection Policy (Task G) ─────────────────────
+
+_READ_ONLY_PREFERRED_TOOLS: tuple[str, ...] = (
+    "git_status",
+    "git_diff",
+    "git_log",
+    "run_tests",
+    "find_code_reference",
+    "read_relevant_file",
+    "list_directory",
+    "inspect_project",
+    "analyze_code",
+    "explain_code",
+    "inspect_environment",
+    "system_storage_summary",
+    "system_security_status",
+    "check_port_usage",
+    "get_weather",
+    "search_web",
+)
+
+_MODIFYING_TOOLS: frozenset[str] = frozenset({
+    "apply_fix",
+    "rollback_fix",
+    "system_clean_junk",
+    "close_application",
+    "open_application",
+    "send_email",
+    "run_terminal_command",
+})
+
+
+def select_tool_for_objective(
+    objective: str,
+    *,
+    structured_intent: Any = None,
+    context: Optional[dict[str, Any]] = None,
+    constraints: Optional[list[str]] = None,
+    registry: Optional[ToolRegistry] = None,
+) -> dict[str, Any]:
+    """Deterministically select the safest domain-specific tool for an objective.
+
+    Separates read-only inspection from state-modifying actions, enforces
+    explicit user constraints (e.g. ``NO_MODIFY_FILES``, ``NO_EXECUTE_COMMAND``,
+    ``NO_INSTALL``), refuses tool invocation on discussion-only requests,
+    and never falls back blindly to unrestricted shell execution.
+    """
+    reg = registry or tool_registry
+    active_constraints = set(constraints or [])
+    if structured_intent is not None:
+        if getattr(structured_intent, "is_discussion_only", False):
+            return {
+                "tool_name": None,
+                "args": {},
+                "read_only": True,
+                "requires_confirmation": False,
+                "reason": "Discussion/explanation request; no tool execution required.",
+            }
+        active_constraints.update(getattr(structured_intent, "constraints", []) or [])
+
+    ctx = context or {}
+    project_path = ctx.get("project_path") or ""
+    file_path = ctx.get("file_path") or ""
+    low = (objective or "").strip().lower()
+    if not low:
+        return {"tool_name": None, "args": {}, "read_only": True, "requires_confirmation": False, "reason": "Empty objective."}
+
+    candidate_name: Optional[str] = None
+    candidate_args: dict[str, Any] = {}
+    read_only = True
+
+    if "git status" in low or ("untracked" in low and any(w in low for w in ("repo", "repository", "git", "file"))):
+        candidate_name = "git_status"
+        if project_path:
+            candidate_args["project_path"] = project_path
+    elif "git diff" in low or any(w in low for w in ("changed in git", "git changes", "show changes in repo")):
+        candidate_name = "git_diff"
+        if project_path:
+            candidate_args["project_path"] = project_path
+    elif "git log" in low:
+        candidate_name = "git_log"
+        if project_path:
+            candidate_args["project_path"] = project_path
+    elif any(w in low for w in ("run tests", "run pytest", "test suite", "verify tests", "pytest")):
+        if active_constraints & {"NO_EXECUTE_COMMAND", "NO_EXECUTE_COMMANDS", "NO_RUN_TESTS", "ONLY_INSPECT"}:
+            return {
+                "tool_name": None,
+                "args": {},
+                "read_only": False,
+                "requires_confirmation": False,
+                "reason": "Blocked by NO_EXECUTE_COMMAND/ONLY_INSPECT constraint.",
+            }
+        candidate_name = "run_tests"
+        if project_path:
+            candidate_args["project_path"] = project_path
+    elif any(w in low for w in ("apply fix", "fix bug", "edit file", "modify file", "patch ")):
+        if active_constraints & {"NO_MODIFY_FILES", "ONLY_INSPECT"}:
+            return {
+                "tool_name": None,
+                "args": {},
+                "read_only": True,
+                "requires_confirmation": False,
+                "reason": "Blocked by NO_MODIFY_FILES constraint.",
+            }
+        candidate_name = "apply_fix"
+        read_only = False
+        if file_path:
+            candidate_args["file_path"] = file_path
+    elif any(w in low for w in ("find reference", "search code", "where is", "grep ", "find symbol")):
+        candidate_name = "find_code_reference"
+        if project_path:
+            candidate_args["project_path"] = project_path
+    elif any(w in low for w in ("read ", "open file", "inspect file", "summarize file")) and file_path:
+        candidate_name = "read_relevant_file"
+        candidate_args["file_path"] = file_path
+    elif any(w in low for w in ("list directory", "list files", "show files", "folder contents", "inside this folder", "inside folder", "what's in this directory")):
+        candidate_name = "list_directory"
+        if project_path:
+            candidate_args["dir_path"] = project_path
+    elif any(w in low for w in ("inspect project", "project structure", "analyze project", "check repository", "repository layout", "repo layout")):
+        candidate_name = "inspect_project"
+        if project_path:
+            candidate_args["project_path"] = project_path
+    elif any(w in low for w in ("analyze code", "static analysis", "lint", "code quality")):
+        candidate_name = "analyze_code"
+        if project_path:
+            candidate_args["project_path"] = project_path
+    elif any(w in low for w in ("disk space", "storage", "disk usage")):
+        candidate_name = "system_storage_summary"
+    elif any(w in low for w in ("security status", "defender", "antivirus")):
+        candidate_name = "system_security_status"
+    elif any(w in low for w in ("port ", "check port")):
+        candidate_name = "check_port_usage"
+    elif any(w in low for w in ("weather", "temperature", "forecast")):
+        candidate_name = "get_weather"
+    elif any(w in low for w in ("search web", "search online", "look up online")):
+        candidate_name = "search_web"
+
+    if candidate_name is None:
+        return {
+            "tool_name": None,
+            "args": {},
+            "read_only": True,
+            "requires_confirmation": False,
+            "reason": "No specific safe domain tool matched; refusing blind shell fallback.",
+        }
+
+    # Constraint enforcement
+    if candidate_name in _MODIFYING_TOOLS and (active_constraints & {"NO_MODIFY_FILES", "ONLY_INSPECT"}) and candidate_name in ("apply_fix", "rollback_fix", "system_clean_junk"):
+        return {"tool_name": None, "args": {}, "read_only": True, "requires_confirmation": False, "reason": "Blocked by NO_MODIFY_FILES."}
+    if candidate_name in ("run_tests", "run_terminal_command") and (active_constraints & {"NO_EXECUTE_COMMAND", "NO_EXECUTE_COMMANDS", "ONLY_INSPECT"}):
+        return {"tool_name": None, "args": {}, "read_only": True, "requires_confirmation": False, "reason": "Blocked by NO_EXECUTE_COMMAND."}
+
+    spec = reg.get(candidate_name)
+    if spec is None or not spec.implemented or spec.permission == PermissionLevel.BLOCKED:
+        return {
+            "tool_name": None,
+            "args": {},
+            "read_only": read_only,
+            "requires_confirmation": False,
+            "reason": f"Candidate tool '{candidate_name}' unavailable or blocked.",
+        }
+
+    effective_perm = spec.permission
+    if spec.dynamic_classifier is not None:
+        try:
+            effective_perm, _ = spec.dynamic_classifier(candidate_args)
+        except Exception:
+            effective_perm = PermissionLevel.CONFIRM
+
+    if effective_perm == PermissionLevel.BLOCKED:
+        return {
+            "tool_name": None,
+            "args": {},
+            "read_only": read_only,
+            "requires_confirmation": False,
+            "reason": f"Candidate tool '{candidate_name}' classified as BLOCKED.",
+        }
+
+    return {
+        "tool_name": candidate_name,
+        "args": candidate_args,
+        "read_only": read_only,
+        "requires_confirmation": effective_perm == PermissionLevel.CONFIRM,
+        "reason": f"Selected structured domain tool '{candidate_name}'.",
+    }

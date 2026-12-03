@@ -120,27 +120,16 @@ class ContextManager:
 
     def __init__(self) -> None:
         self._active_project_path: Optional[str] = None
+        self._session_projects: dict[str, Optional[str]] = {}
+        self._session_prev_projects: dict[str, str] = {}
 
-    def set_active_project(self, path: Optional[str]) -> None:
+    def set_active_project(self, path: Optional[str], session_id: Optional[str] = None) -> None:
         """
-        Explicitly mark a project as the one currently being worked
-        on. Set automatically whenever the user's message itself names
-        a valid project directory (see set_active_project_from_text
-        below — Issue #1's root-cause fix) or explicitly via the
-        set_active_project tool / after inspect_project runs.
-
-        ISSUE #1/#14/#15/#16 FIX: normalized with os.path.abspath
-        before storing. project_memory.py's upsert_project() (called
-        by inspect_project/detect_and_save) also normalizes with
-        os.path.abspath before persisting, and get_project()/
-        get_facts()/search_facts() all look the path up with an exact
-        `WHERE path = ?` match — no normalization on the read side.
-        Storing whatever string arrived here unnormalized (relative,
-        trailing slash, mixed slash direction, different case on a
-        case-insensitive filesystem) silently broke that exact-match
-        lookup, which is what made "project memory search" and "active
-        project" keep reporting as unset/not-indexed even right after
-        the user had just named the project.
+        Explicitly mark a project as the one currently being worked on.
+        When `session_id` is supplied, updates that session's isolated project
+        pointer (preserving the previous distinct path for 'other project'
+        resolution without leaking across sessions). When `session_id` is None,
+        updates the process-default pointer for legacy callers.
         """
         if path:
             try:
@@ -151,29 +140,19 @@ class ContextManager:
                     path = os.path.abspath(path)
                 except (OSError, ValueError):
                     pass  # keep the raw string rather than dropping a set() entirely
-        self._active_project_path = path
+        if session_id:
+            prev = self._session_projects.get(session_id)
+            if prev and path and prev != path:
+                self._session_prev_projects[session_id] = prev
+            self._session_projects[session_id] = path
+        else:
+            self._active_project_path = path
 
-    def set_active_project_from_text(self, text: str) -> Optional[str]:
+    def set_active_project_from_text(self, text: str, session_id: Optional[str] = None) -> Optional[str]:
         """
         ISSUE #1 ROOT CAUSE FIX — explicit active-project lifecycle,
-        SET step. Previously the ONLY way _active_project_path was
-        ever populated was a separate set_active_project tool call the
-        LLM had to proactively decide to make; inspect_project (which
-        scans a directory) never established it as active, and nothing
-        looked at the raw message text at all. That is why "Analyze
-        this project" -> user supplies a path -> the project could be
-        scanned yet still never become the active project, and why a
-        later explicit path in the message (e.g. for a Git request)
-        was silently ignored in favour of stale prior context.
-
-        Called once per incoming chat message (see main.py's chat()):
-        if the message names an absolute path that is a real directory,
-        that path becomes the active project — a path named explicitly
-        in the CURRENT message always wins over whatever was active
-        before, which is exactly what fixes Git status/diff/branch
-        running against the wrong (previously active) repository.
-        Returns the resolved path if one was found and applied, else
-        None (existing active project, if any, is left untouched).
+        SET step. If the message names an absolute path that is a real directory,
+        that path becomes the active project for the session (or default context).
         """
         import project_detector as _pd
         candidate = _pd.extract_absolute_path(text or "")
@@ -182,11 +161,18 @@ class ContextManager:
         if not _pd.is_valid_project_directory(candidate):
             logger.info(f"[context] Path-like text '{candidate}' found in message but is not a real directory — not setting as active project.")
             return None
-        self.set_active_project(candidate)
+        self.set_active_project(candidate, session_id=session_id)
+        return self.get_active_project_path(session_id=session_id)
+
+    def get_active_project_path(self, session_id: Optional[str] = None) -> Optional[str]:
+        if session_id and session_id in self._session_projects:
+            return self._session_projects[session_id]
         return self._active_project_path
 
-    def get_active_project_path(self) -> Optional[str]:
-        return self._active_project_path
+    def get_previous_project_path(self, session_id: Optional[str] = None) -> Optional[str]:
+        if session_id:
+            return self._session_prev_projects.get(session_id)
+        return None
 
     def gather(
         self,
@@ -221,24 +207,25 @@ class ContextManager:
             except Exception as e:
                 ctx.warnings.append(f"Could not read active window: {e}")
 
-        if self._active_project_path:
-            ctx.active_project_path = self._active_project_path
+        active_proj = self.get_active_project_path(session_id=session_id)
+        if active_proj:
+            ctx.active_project_path = active_proj
             try:
                 import project_memory as pm
-                ctx.active_project = pm.get_project(self._active_project_path)
+                ctx.active_project = pm.get_project(active_proj)
                 if ctx.active_project is None:
                     ctx.warnings.append(
-                        f"Project path '{self._active_project_path}' is set but not yet indexed "
+                        f"Project path '{active_proj}' is set but not yet indexed "
                         f"— run inspect_project on it first."
                     )
                 elif include_project_facts:
                     if fact_query:
                         ctx.project_facts = pm.search_facts(
-                            self._active_project_path, fact_query, limit=_PROJECT_FACTS_LIMIT
+                            active_proj, fact_query, limit=_PROJECT_FACTS_LIMIT
                         )
                     else:
                         ctx.project_facts = pm.get_facts(
-                            self._active_project_path, limit=_PROJECT_FACTS_LIMIT
+                            active_proj, limit=_PROJECT_FACTS_LIMIT
                         )
             except Exception as e:
                 ctx.warnings.append(f"Could not load project memory: {e}")

@@ -22,7 +22,8 @@ handling, exactly as before this module existed.
 """
 
 import logging
-from typing import Optional
+from dataclasses import dataclass, field
+from typing import Any, Optional
 
 from app.config import TEXT_MODEL, CODING_MODEL, VISION_MODEL
 from intent_router import Intent
@@ -146,3 +147,148 @@ def check_model_availability() -> dict:
             logger.warning(f"[MODEL] Configured {label} model '{name}' does not appear to be pulled in Ollama.")
 
     return result
+
+
+# ── Phase 5: Adaptive Task-Aware Routing Profile (Task J) ──────────────────
+
+@dataclass
+class TaskRouteProfile:
+    """Routing recommendation bounded by local 6GB VRAM and JAR-048 cloud policy."""
+    model: Optional[str]
+    profile_name: str  # FAST_DETERMINISTIC | STANDARD_LOCAL | DEEP_LOCAL | VISION_LOCAL | CLOUD_GEMINI
+    num_predict: int
+    temperature: float
+    num_ctx: int = 2048
+    requires_llm: bool = True
+    cloud_authorized: bool = False
+    reason: str = ""
+    metadata: dict[str, Any] = field(default_factory=dict)
+
+
+def is_cloud_route_authorized(
+    *,
+    combined_context: str = "",
+    local_only: Optional[bool] = False,
+    privacy_classification: Optional[str] = None,
+    explicit_allow_private: bool = False,
+) -> tuple[bool, str]:
+    """Authoritative check for cloud routing respecting JAR-048 & privacy boundaries."""
+    import app.config as cfg
+    if not (
+        bool(getattr(cfg, "CLOUD_USE_ENABLED", False))
+        and bool(getattr(cfg, "GEMINI_ENABLED", False))
+    ):
+        return False, "Cloud routing disabled by authoritative app.config."
+    try:
+        from app.ai.gemini_provider import check_cloud_transmission_authorization
+        allowed, reason = check_cloud_transmission_authorization(
+            combined_context=combined_context,
+            explicit_allow_private=explicit_allow_private,
+            local_only=local_only,
+            privacy_classification=privacy_classification,
+        )
+        return bool(allowed), reason or ("Authorized" if allowed else "Blocked by privacy policy")
+    except Exception as e:
+        return False, f"Cloud authorization check failed closed: {e}"
+
+
+def select_route_profile(
+    intent: Intent,
+    *,
+    message: str = "",
+    has_image: bool = False,
+    is_voice: bool = False,
+    complexity_hint: str = "auto",  # auto | simple | complex
+    privacy_context: Optional[dict[str, Any]] = None,
+) -> TaskRouteProfile:
+    """Select an adaptive model and sampling profile within hardware and privacy limits.
+
+    - Preserves local single-model 6GB VRAM baseline (num_ctx=2048).
+    - Uses fast/small prediction budgets for simple conversational & voice turns.
+    - Uses higher prediction budgets and coding model for debugging/planning/analysis.
+    - Never bypasses app.config or private-memory/local_only restrictions for cloud routing.
+    """
+    from app.ai.ollama_options import DEFAULT_NUM_CTX
+
+    pctx = privacy_context or {}
+    local_only = bool(pctx.get("local_only", False))
+    privacy_cls = pctx.get("privacy_classification")
+    combined_ctx = str(pctx.get("combined_context", message or ""))
+
+    if has_image:
+        vision_model = select_model(intent, has_image=True)
+        return TaskRouteProfile(
+            model=vision_model,
+            profile_name="VISION_LOCAL",
+            num_predict=DEFAULT_NUM_PREDICT_STANDARD,
+            temperature=0.3,
+            num_ctx=DEFAULT_NUM_CTX,
+            requires_llm=bool(vision_model),
+            cloud_authorized=False,
+            reason="Vision request routed to configured local vision model.",
+        )
+
+    low = (message or "").strip().lower()
+    word_count = len(low.split())
+    deep_intents = {
+        Intent.DEBUG,
+        Intent.CODE_ANALYSIS,
+        Intent.CODE_EXPLANATION,
+        Intent.CODE_GENERATION,
+        Intent.PROJECT_ANALYSIS,
+        Intent.DEVELOPER_MODE,
+    }
+    fast_intents = {
+        Intent.SYSTEM_MONITOR,
+        Intent.APP_LAUNCH,
+        Intent.APP_CLOSE,
+        Intent.REMINDER,
+        Intent.SYSTEM_SECURITY,
+        Intent.SYSTEM_STORAGE,
+    }
+
+    if intent in fast_intents and complexity_hint != "complex" and word_count <= 14:
+        return TaskRouteProfile(
+            model=TEXT_MODEL,
+            profile_name="FAST_DETERMINISTIC",
+            num_predict=DEFAULT_NUM_PREDICT_FAST,
+            temperature=0.2 if is_voice else 0.35,
+            num_ctx=DEFAULT_NUM_CTX,
+            requires_llm=False,
+            cloud_authorized=False,
+            reason="Low-latency deterministic/short profile for simple or voice turn.",
+        )
+
+    selected_local = select_model(intent, has_image=False)
+    if intent in deep_intents or complexity_hint == "complex" or word_count > 35:
+        cloud_ok, cloud_reason = is_cloud_route_authorized(
+            combined_context=combined_ctx,
+            local_only=local_only,
+            privacy_classification=privacy_cls,
+        )
+        return TaskRouteProfile(
+            model=selected_local,
+            profile_name="DEEP_LOCAL",
+            num_predict=DEFAULT_NUM_PREDICT_ADVANCED if not is_voice else DEFAULT_NUM_PREDICT_STANDARD,
+            temperature=0.25 if intent in _CODING_INTENTS else 0.45,
+            num_ctx=DEFAULT_NUM_CTX,
+            requires_llm=True,
+            cloud_authorized=cloud_ok,
+            reason=f"Deep reasoning/coding profile (local={selected_local}; cloud={cloud_reason}).",
+        )
+
+    cloud_ok, cloud_reason = is_cloud_route_authorized(
+        combined_context=combined_ctx,
+        local_only=local_only,
+        privacy_classification=privacy_cls,
+    )
+    return TaskRouteProfile(
+        model=selected_local,
+        profile_name="STANDARD_LOCAL",
+        num_predict=DEFAULT_NUM_PREDICT_FAST if is_voice else DEFAULT_NUM_PREDICT_STANDARD,
+        temperature=0.55 if not is_voice else 0.35,
+        num_ctx=DEFAULT_NUM_CTX,
+        requires_llm=True,
+        cloud_authorized=cloud_ok,
+        reason=f"Standard conversational profile (local={selected_local}; cloud={cloud_reason}).",
+    )

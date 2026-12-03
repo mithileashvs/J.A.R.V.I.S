@@ -216,7 +216,8 @@ def call_llm_with_fallback(
     temperature: float = 0.7,
     num_predict: int = 800,
     keep_alive: Optional[str] = None,
-    local_only: bool = False,
+    local_only: Optional[bool] = False,
+    privacy_classification: Optional[str] = None,
 ) -> str:
     """
     Central response-generation mechanism with bounded retries, metadata tracking, and constrained local fallback.
@@ -358,8 +359,8 @@ def call_llm_with_fallback(
             "Request exceeds local model context bounds. Please reduce prompt size or use document chunking.",
             {"model_used": primary_model, "fallback_used": False, "oversized": True}
         )
-    elif local_only:
-        logger.info("[llm_orchestrator] Cloud fallback suppressed: request flagged local_only (private memory or attachments).")
+    elif local_only or (privacy_classification is not None and str(privacy_classification).upper() in ("PRIVATE", "SENSITIVE", "CONFIDENTIAL", "RESTRICTED", "UNKNOWN")):
+        logger.info("[llm_orchestrator] Cloud fallback suppressed: request flagged local_only or restricted privacy classification.")
         return LLMResponse(
             "Local model inference failed. Cloud fallback is blocked because this request contains private context.",
             {"model_used": primary_model, "fallback_used": False, "privacy_blocked": True}
@@ -375,6 +376,7 @@ def call_llm_with_fallback(
                     system_instruction=sys_msg,
                     messages=messages,
                     local_only=local_only,
+                    privacy_classification=privacy_classification,
                 )
                 if gemini_res:
                     return LLMResponse(gemini_res, {
@@ -399,6 +401,8 @@ def call_llm_with_meta(
     temperature: float = 0.7,
     num_predict: int = 800,
     keep_alive: Optional[str] = None,
+    local_only: Optional[bool] = False,
+    privacy_classification: Optional[str] = None,
 ) -> tuple[str, dict]:
     """Helper returning (text, meta_dict)."""
     res = call_llm_with_fallback(
@@ -407,6 +411,8 @@ def call_llm_with_meta(
         temperature=temperature,
         num_predict=num_predict,
         keep_alive=keep_alive,
+        local_only=local_only,
+        privacy_classification=privacy_classification,
     )
     meta = getattr(res, "meta", {
         "model_used": model or TEXT_MODEL,
@@ -424,6 +430,8 @@ def stream_llm_tokens(
     temperature: float = 0.7,
     num_predict: int = 250,
     keep_alive: str = DEFAULT_KEEP_ALIVE,
+    local_only: Optional[bool] = False,
+    privacy_classification: Optional[str] = None,
 ):
     """
     Generator yielding clean text chunks from local Ollama model in real-time.
@@ -500,6 +508,8 @@ def stream_llm_tokens(
                     temperature=temperature,
                     num_predict=safe_predict,
                     keep_alive=keep_alive,
+                    local_only=local_only,
+                    privacy_classification=privacy_classification,
                 )
                 if full_res:
                     yield full_res

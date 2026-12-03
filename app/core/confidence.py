@@ -36,11 +36,22 @@ class RecommendedAction(str, Enum):
     CLARIFY = "CLARIFY"                    # stop, ask what they actually want
 
 
+class EvidenceType(str, Enum):
+    """Distinguishes factual evidence from assumptions or gaps (Task N)."""
+    VERIFIED_FACT = "VERIFIED_FACT"
+    SUPPORTED_INFERENCE = "SUPPORTED_INFERENCE"
+    ASSUMPTION = "ASSUMPTION"
+    UNCERTAIN = "UNCERTAIN"
+    MISSING_INFO = "MISSING_INFO"
+
+
 @dataclass
 class ConfidenceDecision:
     confidence: Confidence
     action: RecommendedAction
     reason: str
+    evidence_type: EvidenceType = EvidenceType.SUPPORTED_INFERENCE
+    missing_prerequisites: tuple[str, ...] = ()
 
 
 # Below this, JARVIS shouldn't guess at all — matches intent_router.py's
@@ -108,4 +119,71 @@ def evaluate(
         confidence=Confidence.HIGH,
         action=RecommendedAction.PROCEED,
         reason=f"Combined confidence {combined:.2f} is high and the action is not consequential.",
+        evidence_type=EvidenceType.VERIFIED_FACT if combined >= 0.88 else EvidenceType.SUPPORTED_INFERENCE,
+    )
+
+
+def evaluate_with_evidence(
+    intent_confidence: float,
+    *,
+    is_consequential: bool,
+    reference_resolution_confidence: Optional[float] = None,
+    tool_reliability: float = 1.0,
+    data_freshness: float = 1.0,
+    verification_status: str = "UNVERIFIED",  # VERIFIED | PARTIAL | UNVERIFIED | FAILED
+    missing_prerequisites: Optional[list[str]] = None,
+    contradiction_detected: bool = False,
+) -> ConfidenceDecision:
+    """Comprehensive confidence + evidence-quality evaluation (Task N).
+
+    Combines intent clarity, reference certainty, tool reliability, data
+    freshness, verification outcomes, missing prerequisites, and
+    contradictions. Never weakens permissions.py authority.
+    """
+    missing = tuple(m.strip() for m in (missing_prerequisites or []) if str(m).strip())
+    if missing:
+        return ConfidenceDecision(
+            confidence=Confidence.LOW,
+            action=RecommendedAction.CLARIFY,
+            reason=f"Missing prerequisite(s): {', '.join(missing)}.",
+            evidence_type=EvidenceType.MISSING_INFO,
+            missing_prerequisites=missing,
+        )
+
+    if contradiction_detected or verification_status.upper() == "FAILED":
+        return ConfidenceDecision(
+            confidence=Confidence.LOW,
+            action=RecommendedAction.CLARIFY,
+            reason="Contradicting evidence or verification failure detected; clarification required.",
+            evidence_type=EvidenceType.UNCERTAIN,
+        )
+
+    effective = max(0.0, min(1.0, float(intent_confidence)))
+    if reference_resolution_confidence is not None:
+        effective = min(effective, max(0.0, min(1.0, float(reference_resolution_confidence))))
+    effective = min(effective, max(0.0, min(1.0, float(tool_reliability))))
+    if data_freshness < 0.6:
+        effective = min(effective, 0.7)
+
+    base = evaluate(
+        effective,
+        is_consequential=is_consequential,
+        reference_resolution_confidence=None,
+    )
+    ver_upper = (verification_status or "UNVERIFIED").upper()
+    if ver_upper == "VERIFIED" and base.confidence == Confidence.HIGH and data_freshness >= 0.8:
+        ev_type = EvidenceType.VERIFIED_FACT
+    elif base.confidence == Confidence.LOW:
+        ev_type = EvidenceType.UNCERTAIN
+    elif ver_upper == "PARTIAL" or data_freshness < 0.7:
+        ev_type = EvidenceType.ASSUMPTION
+    else:
+        ev_type = EvidenceType.SUPPORTED_INFERENCE
+
+    return ConfidenceDecision(
+        confidence=base.confidence,
+        action=base.action,
+        reason=base.reason,
+        evidence_type=ev_type,
+        missing_prerequisites=(),
     )

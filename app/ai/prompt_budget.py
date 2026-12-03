@@ -12,9 +12,11 @@ logger = logging.getLogger(__name__)
 
 # User constraints and negative rules that must never be lost across history truncation
 _CONSTRAINT_RE = re.compile(
-    r'\b(?:do\s+not|don\'t|never|must\s+not|strictly\s+(?:honor|avoid|keep|do\s+not)|'
+    r'\b(?:do\s+not(?:\s+(?:install|download|delete|modify|edit|execute|run|commit|push))?|don\'t|never|'
+    r'must\s+not|strictly\s+(?:honor|avoid|keep|do\s+not)|read[- ]only|'
     r'keep\s+(?:responses?|answers?)\s+under|only\s+respond\s+with|'
-    r'always\s+(?:use|keep|respond)|no\s+yapping|without\s+(?:modifying|running|deleting))\b',
+    r'always\s+(?:use|keep|respond)|no\s+yapping|'
+    r'without\s+(?:modifying|running|deleting|installing|downloading|pushing))\b',
     re.IGNORECASE,
 )
 
@@ -200,3 +202,62 @@ def fit_messages(
     }
 
     return messages, meta
+
+
+def analyze_long_instruction(
+    user_message: str,
+    max_safe_tokens: int = MAX_SAFE_USER_TOKENS,
+    max_subtasks: int = 8,
+) -> dict[str, Any]:
+    """Extract constraints and optionally decompose multi-step long instructions.
+
+    If a message contains excessive unstructured noise exceeding ``max_safe_tokens``
+    without clean separable clauses, ``rejected=True`` is returned so callers
+    reject cleanly rather than silently truncating critical safety constraints.
+    """
+    text = (user_message or "").strip()
+    est_tokens = estimate_tokens(text)
+    constraints: list[str] = []
+    for sentence in re.split(r"[\n.!?]+", text):
+        s_strip = sentence.strip()
+        if s_strip and _CONSTRAINT_RE.search(s_strip) and s_strip not in constraints:
+            constraints.append(s_strip)
+
+    if est_tokens <= max_safe_tokens:
+        return {
+            "within_budget": True,
+            "rejected": False,
+            "tokens_est": est_tokens,
+            "constraints": constraints,
+            "subtasks": [],
+            "reason": "Instruction fits within safe user token budget.",
+        }
+
+    # Try bounded clause/step splitting for structured multi-step instructions
+    raw_lines = [ln.strip(" -\t•") for ln in re.split(r"[\n;]+", text) if ln.strip()]
+    # Strip numbered prefixes like "1. " or "2) "
+    cleaned_steps = [re.sub(r"^\d+[.)]\s*", "", ln).strip() for ln in raw_lines if ln.strip()]
+    # Only decompose when every chunk is itself safely bounded (structured list, not single giant blob)
+    if 2 <= len(cleaned_steps) <= max_subtasks and all(estimate_tokens(s) <= 220 for s in cleaned_steps) and est_tokens <= max_safe_tokens * 2:
+        return {
+            "within_budget": False,
+            "rejected": False,
+            "decomposed": True,
+            "tokens_est": est_tokens,
+            "constraints": constraints,
+            "subtasks": cleaned_steps[:max_subtasks],
+            "reason": f"Decomposed structured long instruction into {len(cleaned_steps[:max_subtasks])} bounded subtasks while preserving {len(constraints)} constraint(s).",
+        }
+
+    return {
+        "within_budget": False,
+        "rejected": True,
+        "decomposed": False,
+        "tokens_est": est_tokens,
+        "constraints": constraints,
+        "subtasks": [],
+        "reason": (
+            f"Instruction exceeds safe budget (~{est_tokens} tokens > {max_safe_tokens}) "
+            "and cannot be cleanly segmented without risking constraint loss."
+        ),
+    }

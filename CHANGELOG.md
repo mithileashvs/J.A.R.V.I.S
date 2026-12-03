@@ -2,6 +2,35 @@
 
 All notable changes to the J.A.R.V.I.S. project are documented in this file.
 
+## [Stabilisation 2.5 - Phase 5: Advanced Intelligence, Reasoning and Controlled Agentic Execution] - 2026-12-03
+
+### 1. Structured Intent Decomposition & Discussion-vs-Execution Safety (`app/conversation/intent_router.py`, `app/conversation/multi_clause.py`)
+- Added `StructuredIntent` and `analyze_structured_intent()` / `classify_structured()` extracting primary/secondary objectives, entities, referenced files/projects, operations, compound constraints (`NO_INSTALL`, `NO_DOWNLOAD`, `NO_MODIFY_FILES`, `NO_DELETE`, `NO_COMMIT_OR_PUSH`, `NO_EXECUTE_COMMANDS`), dependencies, ambiguity, risk levels, conditional clauses, and correction cues in `<1 ms` with zero extra LLM calls.
+- Preserved `IntentResult` equality compatibility via `structured` (`compare=False`, `repr=False`).
+- Expanded `_ACTION_EXPLANATION_PAT` and `_is_action_explanation_request()` to separate conceptual/hypothetical discussion (`"How would you..."`, `"Explain how you would..."`) from live execution.
+- Added `NO_INSTALL` / `NO_DOWNLOAD` enforcement to `multi_clause.py` and expanded `parse_conditional_instruction()` (`if ... then ... else/otherwise`).
+
+### 2. Multi-Turn Context Continuity & Cross-Session Project Isolation (`app/conversation/context_manager.py`, `app/core/session_context.py`, `app/core/reference_resolver.py`, `app/pipeline.py`)
+- Isolated per-session active and previous project paths (`_session_projects`, `_session_prev_projects`, `get_previous_project_path()`) in `ContextManager`, preserving `session_id=None` backward compatibility.
+- Added `get_session_state()` in `app/core/session_context.py` and wired session state + project context through `pipeline.py` into `reference_resolver.resolve()`.
+- Added Section 8B resolution for current/previous/other projects, task continuation, approach reuse, and undo cues with explicit clarification prompts when antecedents are missing and safe Windows path substitution.
+
+### 3. Bounded DAG Planning & Safe Tool Selection (`app/core/task_planner.py`, `app/conversation/handlers/project_handler.py`, `app/tools/tool_registry.py`, `app/tools/action_lifecycle.py`)
+- Enriched `TaskStep` and `TaskPlan` (`step_id`, `dependencies`, `risk_classification`, `constraints`, `is_private`, `principal_id`, `session_id`, `reasoning_summary`) with `MAX_PLAN_STEPS = 10`, DFS cycle detection, path-safety verification, constraint checks, and authoritative `ToolRegistry` + `dynamic_classifier` validation in `validate_plan()` and `decompose_objective()`.
+- Added `select_tool_for_objective()` in `app/tools/tool_registry.py` prioritizing read-only domain tools and refusing blind fallback to unrestricted shell execution.
+- Added `verification_status` and `verification_evidence` tracking to `ActionRecord` and `ActionLifecycleManager.transition()`.
+
+### 4. Controlled Execution, Verification & Bounded Recovery (`app/automation/workflow_engine.py`)
+- Added `FailureCategory` taxonomy, `_NON_RETRYABLE_FAILURES`, `classify_failure()`, `validate_workflow()`, and `create_workflow_from_plan()`.
+- Enforced dependency prerequisite skipping on failed/skipped upstream steps, workflow constraint validation, `PermissionManager.compute_fingerprint()` re-verification on mutated step arguments, real post-execution evidence verification (`_verify_tool_step_outcome()`), retry suppression for non-idempotent/permission/auth/argument/resource-exhaustion failures, `replan_count` limits, and `is_private` suppression in `_persist_workflow_memory()`.
+
+### 5. Adaptive Routing, JAR-048 Propagation, Budgeting, Confidence & Injection Boundaries (`app/ai/model_selector.py`, `app/ai/llm_orchestrator.py`, `app/ai/prompt_budget.py`, `app/core/confidence.py`, `app/tools/code_analysis.py`)
+- Added `TaskRouteProfile`, `is_cloud_route_authorized()`, and `select_route_profile()` adhering to 6 GB VRAM `DEFAULT_NUM_CTX = 2048` and `app.config` cloud authority.
+- Propagated `local_only` and `privacy_classification` across `call_llm_with_fallback()`, `call_llm_with_meta()`, and `stream_llm_tokens()`.
+- Added `analyze_long_instruction()` and expanded `_CONSTRAINT_RE` in `app/ai/prompt_budget.py`.
+- Added `EvidenceType` and `evaluate_with_evidence()` in `app/core/confidence.py`.
+- Framed non-snippet code/PDF/OCR inspection sources inside untrusted content boundaries in `code_analysis.build_explanation_prompt()`.
+
 ## [Stabilisation 2.4 - Phase 4: Intelligent Memory, Context Retrieval and Privacy] - 2026-11-28
 
 ### 1. Unified SQLite & FTS5 Architecture (Task A, E)
