@@ -18,6 +18,7 @@ from typing import Optional, Any, List, Dict
 import pytz
 
 logger = logging.getLogger("jarvis-turn-helpers")
+_IST_TZ = pytz.timezone("Asia/Kolkata")
 
 # ── Attachment Caching (JAR-018: Bounded Attachment Cache & Worker Protection) ─────
 ATTACHMENT_TTL_SECONDS = int(os.getenv("ATTACHMENT_TTL_SECONDS", str(30 * 60)))  # 30 minutes
@@ -449,12 +450,10 @@ def determine_execution_path(
 
 # ── Prompt Builders ───────────────────────────────────────────────────────────
 def _build_fast_system_prompt() -> str:
-    ist = pytz.timezone("Asia/Kolkata")
-    now = datetime.now(ist)
+    now = datetime.now(_IST_TZ)
     current_time = now.strftime("%I:%M %p")
-    current_date = now.strftime("%A, %d %B %Y")
     from app.ai.persona import build_fast_system_prompt
-    return build_fast_system_prompt(current_time, current_date)
+    return build_fast_system_prompt(current_time)
 
 
 _EXPLICIT_LONG_ANSWER_RE = re.compile(
@@ -481,8 +480,7 @@ def should_reserve_long_generation(user_message: str, routed_intent: Optional[An
 
 
 def _build_system_prompt(extra: str = "") -> str:
-    ist = pytz.timezone("Asia/Kolkata")
-    now = datetime.now(ist)
+    now = datetime.now(_IST_TZ)
     current_time = now.strftime("%I:%M %p")
     current_date = now.strftime("%A, %d %B %Y")
     from app.ai.persona import build_unified_system_prompt

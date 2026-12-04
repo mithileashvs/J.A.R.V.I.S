@@ -556,18 +556,26 @@ async def _stream_tokens_async(
     worker_fut = loop.run_in_executor(None, _worker)
 
     try:
+        cancel_task = asyncio.create_task(turn_state.cancel_event.wait())
         while True:
             if turn_state.cancel_event.is_set():
                 break
-            try:
-                token = await asyncio.wait_for(token_queue.get(), timeout=0.1)
-            except asyncio.TimeoutError:
-                continue
-
+            get_task = asyncio.create_task(token_queue.get())
+            done, _ = await asyncio.wait(
+                (get_task, cancel_task),
+                return_when=asyncio.FIRST_COMPLETED,
+            )
+            if cancel_task in done or turn_state.cancel_event.is_set():
+                if not get_task.done():
+                    get_task.cancel()
+                break
+            token = get_task.result()
             if token is None:
                 break
             yield token
     finally:
+        if "cancel_task" in locals() and not cancel_task.done():
+            cancel_task.cancel()
         turn_state.thread_stop_flag.set()
         if turn_state.active_generator and hasattr(turn_state.active_generator, "close"):
             try:
@@ -1154,6 +1162,7 @@ async def _stream_llm_response(
     token_sink: Callable[[str], Awaitable[None]],
     turn_state: Optional[VoiceTurnState],
     timings: dict,
+    preloaded_history: Optional[list] = None,
 ) -> str:
     """Stream LLM response tokens directly to token_sink."""
     if exec_path == ExecutionPath.FAST:
@@ -1165,7 +1174,7 @@ async def _stream_llm_response(
             sys_prompt = f"{sys_prompt}\n\n{memory_context.text}"
         max_tokens = 300
 
-    prior_msgs = get_history(session_id, limit=4)
+    prior_msgs = preloaded_history[-4:] if preloaded_history is not None else get_history(session_id, limit=4)
     stream_messages = [{"role": "system", "content": sys_prompt}]
     for pm in prior_msgs:
         if pm.get("role") in ("user", "assistant"):
@@ -1336,9 +1345,11 @@ async def _execute_intent_or_llm(
         selected_model = model_selector.select_model(intent_result.intent)
     try:
         if token_sink is not None:
+            prior_hist = history[:-1] if not request.skip_user_save else history
             reply = await _stream_llm_response(
                 selected_model, exec_path, memory_context, session_id,
                 effective_message, token_sink, turn_state, timings,
+                preloaded_history=prior_hist,
             )
         else:
             t_model_start = time.perf_counter()

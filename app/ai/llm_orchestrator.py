@@ -526,6 +526,9 @@ def stream_llm_tokens(
             return
 
 
+_DEFAULT_CLIENT_TIMEOUT_CONFIGURED = False
+
+
 def _call_model(
     system_prompt: str,
     messages: list[dict],
@@ -533,15 +536,18 @@ def _call_model(
     model: Optional[str] = None,
     **kwargs,
 ) -> str:
-    try:
-        import ollama
-        import httpx
-        if hasattr(ollama, "_client") and hasattr(ollama._client, "_client"):
-            http_c = ollama._client._client
-            if hasattr(http_c, "timeout") and getattr(getattr(http_c, "timeout", None), "read", 0) < 60.0:
-                http_c.timeout = httpx.Timeout(60.0, connect=5.0)
-    except Exception:
-        pass
+    global _DEFAULT_CLIENT_TIMEOUT_CONFIGURED
+    if not _DEFAULT_CLIENT_TIMEOUT_CONFIGURED:
+        try:
+            import ollama
+            import httpx
+            if hasattr(ollama, "_client") and hasattr(ollama._client, "_client"):
+                http_c = ollama._client._client
+                if hasattr(http_c, "timeout") and getattr(getattr(http_c, "timeout", None), "read", 0) < 60.0:
+                    http_c.timeout = httpx.Timeout(timeout=60.0, connect=5.0)
+            _DEFAULT_CLIENT_TIMEOUT_CONFIGURED = True
+        except Exception:
+            pass
 
     full_messages = [{"role": "system", "content": system_prompt}]
     full_messages.extend(messages)

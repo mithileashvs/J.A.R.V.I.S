@@ -64,15 +64,12 @@ async def history(session_id: Optional[str] = None, limit: int = 50, request: Re
     else:
         messages = get_all_history(limit=safe_limit)
         if request is not None and info["principal_id"] != "desktop:loopback":
-            filtered = []
-            for m in messages:
-                sess = m.get("session_id")
-                if not sess:
-                    continue
-                allowed, _, _ = authorize_session_request(request, sess, required_scope="sessions")
-                if allowed:
-                    filtered.append(m)
-            messages = filtered
+            from app.core import device_trust
+            sess_ids = {m.get("session_id") for m in messages if m.get("session_id")}
+            allowed_sessions = device_trust.authorize_sessions_batch(
+                info["principal_id"], sess_ids, required_scope="sessions"
+            )
+            messages = [m for m in messages if m.get("session_id") in allowed_sessions]
     return {"messages": messages, "count": len(messages)}
 
 
@@ -83,10 +80,12 @@ async def sessions(request: Request = None):
         raise HTTPException(status_code=401, detail="Authentication required.")
     all_sessions = list_sessions()
     if request is not None and info["principal_id"] != "desktop:loopback":
-        all_sessions = [
-            s for s in all_sessions
-            if s.get("session_id") and authorize_session_request(request, s["session_id"], required_scope="sessions")[0]
-        ]
+        from app.core import device_trust
+        sess_ids = {s.get("session_id") or s.get("id") for s in all_sessions if (s.get("session_id") or s.get("id"))}
+        allowed_sessions = device_trust.authorize_sessions_batch(
+            info["principal_id"], sess_ids, required_scope="sessions"
+        )
+        all_sessions = [s for s in all_sessions if (s.get("session_id") or s.get("id")) in allowed_sessions]
     return {"sessions": all_sessions}
 
 
@@ -105,10 +104,12 @@ async def sessions_previous(exclude_session_id: Optional[str] = None, limit: int
         raise HTTPException(status_code=400, detail=str(e))
     prev = list_previous_sessions(exclude_session_id=exclude_session_id, limit=safe_limit)
     if request is not None and info["principal_id"] != "desktop:loopback":
-        prev = [
-            s for s in prev
-            if s.get("session_id") and authorize_session_request(request, s["session_id"], required_scope="sessions")[0]
-        ]
+        from app.core import device_trust
+        sess_ids = {s.get("session_id") for s in prev if s.get("session_id")}
+        allowed_sessions = device_trust.authorize_sessions_batch(
+            info["principal_id"], sess_ids, required_scope="sessions"
+        )
+        prev = [s for s in prev if s.get("session_id") in allowed_sessions]
     return {"sessions": prev}
 
 

@@ -46,35 +46,35 @@ void main() async {
     }
 
     final reminderService = ReminderService(prefs);
-    try {
-      await reminderService.init();
-    } catch (e) {
-      debugPrint('[JARVIS] ReminderService init failed: $e');
-    }
-
     final noteService = NoteService(prefs);
-    try {
-      await noteService.init();
-    } catch (e) {
-      debugPrint('[JARVIS] NoteService init failed: $e');
-    }
-
     final voiceManager = VoiceManager();
-    try {
-      await voiceManager.init();
-    } catch (e) {
-      debugPrint('[JARVIS] VoiceManager init failed: $e');
-    }
+    await Future.wait([
+      reminderService.init().catchError((Object e) {
+        debugPrint('[JARVIS] ReminderService init failed: $e');
+      }),
+      noteService.init().catchError((Object e) {
+        debugPrint('[JARVIS] NoteService init failed: $e');
+      }),
+      voiceManager.init().catchError((Object e) {
+        debugPrint('[JARVIS] VoiceManager init failed: $e');
+      }),
+    ]);
 
     final deviceControl = DeviceControlService();
 
     // Load connection settings with secure-storage migration (scrubs plaintext tokens from SharedPreferences)
     final secureStorage = SecureStorageService();
     final savedToken = await secureStorage.migrateLegacyToken(prefs);
-    final savedDeviceId = await secureStorage.getOrCreateDeviceId();
-    final savedDeviceToken = (await secureStorage.getDeviceToken()) ?? '';
-    final savedSessionId = await secureStorage.getOrCreateSessionId();
-    final savedRemoteEndpoint = (await secureStorage.getRemoteEndpoint()) ?? '';
+    final storageResults = await Future.wait<String?>([
+      secureStorage.getOrCreateDeviceId(),
+      secureStorage.getDeviceToken(),
+      secureStorage.getOrCreateSessionId(),
+      secureStorage.getRemoteEndpoint(),
+    ]);
+    final savedDeviceId = storageResults[0] ?? '';
+    final savedDeviceToken = storageResults[1] ?? '';
+    final savedSessionId = storageResults[2] ?? '';
+    final savedRemoteEndpoint = storageResults[3] ?? '';
 
     final savedHost = prefs.getString('jarvis_lan_host') ?? '10.0.2.2';
     final savedPort = prefs.getInt('jarvis_lan_port') ?? 8000;

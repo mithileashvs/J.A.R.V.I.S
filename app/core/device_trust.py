@@ -84,32 +84,67 @@ def _hash_challenge_key(token: str) -> str:
     return hashlib.sha256(f"jarvis_challenge:{token}".encode("utf-8")).hexdigest()
 
 
-def _get_connection() -> sqlite3.Connection:
-    """Resolve the active SQLite DB path respecting JARVIS_DB_PATH and test monkeypatches."""
+def _resolve_db_path() -> str:
     env_db = os.getenv("JARVIS_DB_PATH", "").strip()
     if env_db:
-        conn = sqlite3.connect(env_db, check_same_thread=False, timeout=10.0)
-        conn.row_factory = sqlite3.Row
-        _configure_sqlite(conn)
-        return conn
+        return env_db
     try:
         from app.memory import memory as mem_mod
-        conn = mem_mod.get_connection()
-        conn.row_factory = sqlite3.Row
-        _configure_sqlite(conn)
-        return conn
+        return getattr(mem_mod, "DB_PATH", "jarvis_memory.db")
     except Exception:
         import app.config as cfg
-        db_path = getattr(cfg, "DB_PATH", "jarvis_memory.db")
-        conn = sqlite3.connect(db_path, check_same_thread=False, timeout=10.0)
-        conn.row_factory = sqlite3.Row
-        _configure_sqlite(conn)
-        return conn
+        return getattr(cfg, "DB_PATH", "jarvis_memory.db")
 
 
-def _configure_sqlite(conn: sqlite3.Connection) -> None:
+def _file_identity(path: str) -> Optional[tuple[str, int, int]]:
+    abs_p = os.path.abspath(path)
     try:
-        conn.execute("PRAGMA journal_mode = WAL;")
+        st = os.stat(abs_p)
+        if st.st_size <= 0:
+            return None
+        return (abs_p, int(st.st_dev), int(st.st_ino))
+    except OSError:
+        return None
+
+
+import threading
+
+_SCHEMA_INIT_LOCK = threading.Lock()
+_SCHEMA_INITIALIZED_DBS: dict[tuple[str, int, int], int] = {}
+_WAL_CONFIGURED_DBS: set[tuple[str, int, int]] = set()
+
+
+def _get_connection() -> sqlite3.Connection:
+    """Resolve the active SQLite DB path respecting JARVIS_DB_PATH and test monkeypatches."""
+    db_path = _resolve_db_path()
+    conn = sqlite3.connect(db_path, check_same_thread=False, timeout=10.0)
+    conn.row_factory = sqlite3.Row
+    _configure_sqlite(conn, db_path=db_path)
+    ident = _file_identity(db_path)
+    if ident is not None and ident in _SCHEMA_INITIALIZED_DBS:
+        try:
+            sv = conn.execute("PRAGMA schema_version").fetchone()[0]
+            if sv == 0 or sv != _SCHEMA_INITIALIZED_DBS.get(ident):
+                _SCHEMA_INITIALIZED_DBS.pop(ident, None)
+                conn.close()
+                init_device_trust_tables()
+                conn = sqlite3.connect(db_path, check_same_thread=False, timeout=10.0)
+                conn.row_factory = sqlite3.Row
+                _configure_sqlite(conn, db_path=db_path)
+        except Exception:
+            pass
+    return conn
+
+
+def _configure_sqlite(conn: sqlite3.Connection, *, db_path: Optional[str] = None) -> None:
+    try:
+        ident = _file_identity(db_path) if db_path else None
+        if ident is None or ident not in _WAL_CONFIGURED_DBS:
+            conn.execute("PRAGMA journal_mode = WAL;")
+            post_wal = _file_identity(db_path) if db_path else None
+            if post_wal is not None:
+                _WAL_CONFIGURED_DBS.add(post_wal)
+        conn.execute("PRAGMA synchronous = NORMAL;")
         conn.execute("PRAGMA busy_timeout = 5000;")
     except Exception:
         pass
@@ -117,110 +152,125 @@ def _configure_sqlite(conn: sqlite3.Connection) -> None:
 
 def init_device_trust_tables() -> None:
     """Ensure SQLite tables for companion pairing, trusted devices, and session grants exist."""
-    conn = _get_connection()
-    try:
-        conn.execute(
-            """
-            CREATE TABLE IF NOT EXISTS companion_pairing_challenges (
-                challenge_id TEXT PRIMARY KEY,
-                code_hash TEXT NOT NULL,
-                created_by_principal TEXT NOT NULL,
-                device_label TEXT,
-                allowed_scopes_json TEXT NOT NULL,
-                expires_at TEXT NOT NULL,
-                max_attempts INTEGER NOT NULL DEFAULT 5,
-                attempts INTEGER NOT NULL DEFAULT 0,
-                invalidated INTEGER NOT NULL DEFAULT 0,
-                used_at TEXT,
-                used_by_device_id TEXT,
-                created_at TEXT NOT NULL
+    db_path = _resolve_db_path()
+    ident = _file_identity(db_path)
+    if ident is not None and ident in _SCHEMA_INITIALIZED_DBS:
+        return
+
+    with _SCHEMA_INIT_LOCK:
+        ident = _file_identity(db_path)
+        if ident is not None and ident in _SCHEMA_INITIALIZED_DBS:
+            return
+        conn = _get_connection()
+        try:
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS companion_pairing_challenges (
+                    challenge_id TEXT PRIMARY KEY,
+                    code_hash TEXT NOT NULL,
+                    created_by_principal TEXT NOT NULL,
+                    device_label TEXT,
+                    allowed_scopes_json TEXT NOT NULL,
+                    expires_at TEXT NOT NULL,
+                    max_attempts INTEGER NOT NULL DEFAULT 5,
+                    attempts INTEGER NOT NULL DEFAULT 0,
+                    invalidated INTEGER NOT NULL DEFAULT 0,
+                    used_at TEXT,
+                    used_by_device_id TEXT,
+                    created_at TEXT NOT NULL
+                )
+                """
             )
-            """
-        )
-        conn.execute(
-            """
-            CREATE INDEX IF NOT EXISTS idx_pairing_code_hash
-            ON companion_pairing_challenges(code_hash)
-            """
-        )
-        conn.execute(
-            """
-            CREATE TABLE IF NOT EXISTS companion_devices (
-                device_id TEXT PRIMARY KEY,
-                principal_id TEXT NOT NULL UNIQUE,
-                token_hash TEXT NOT NULL,
-                challenge_key TEXT,
-                device_name TEXT NOT NULL,
-                platform TEXT NOT NULL DEFAULT 'android',
-                scopes_json TEXT NOT NULL,
-                paired_by_principal TEXT NOT NULL,
-                paired_at TEXT NOT NULL,
-                last_seen_at TEXT,
-                revoked_at TEXT,
-                revoked_reason TEXT,
-                revoked_by TEXT
+            conn.execute(
+                """
+                CREATE INDEX IF NOT EXISTS idx_pairing_code_hash
+                ON companion_pairing_challenges(code_hash)
+                """
             )
-            """
-        )
-        # Forward-compatible migration if companion_devices predated challenge_key
-        cols = {r[1] for r in conn.execute("PRAGMA table_info(companion_devices)").fetchall()}
-        if "challenge_key" not in cols:
-            conn.execute("ALTER TABLE companion_devices ADD COLUMN challenge_key TEXT")
-        conn.execute(
-            """
-            CREATE INDEX IF NOT EXISTS idx_companion_token_hash
-            ON companion_devices(token_hash)
-            """
-        )
-        conn.execute(
-            """
-            CREATE TABLE IF NOT EXISTS session_principal_registry (
-                session_id TEXT PRIMARY KEY,
-                owner_principal_id TEXT NOT NULL,
-                isolated INTEGER NOT NULL DEFAULT 0,
-                created_at TEXT NOT NULL,
-                updated_at TEXT NOT NULL
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS companion_devices (
+                    device_id TEXT PRIMARY KEY,
+                    principal_id TEXT NOT NULL UNIQUE,
+                    token_hash TEXT NOT NULL,
+                    challenge_key TEXT,
+                    device_name TEXT NOT NULL,
+                    platform TEXT NOT NULL DEFAULT 'android',
+                    scopes_json TEXT NOT NULL,
+                    paired_by_principal TEXT NOT NULL,
+                    paired_at TEXT NOT NULL,
+                    last_seen_at TEXT,
+                    revoked_at TEXT,
+                    revoked_reason TEXT,
+                    revoked_by TEXT
+                )
+                """
             )
-            """
-        )
-        conn.execute(
-            """
-            CREATE TABLE IF NOT EXISTS session_access_grants (
-                session_id TEXT NOT NULL,
-                principal_id TEXT NOT NULL,
-                granted_by TEXT NOT NULL,
-                granted_at TEXT NOT NULL,
-                PRIMARY KEY (session_id, principal_id)
+            # Forward-compatible migration if companion_devices predated challenge_key
+            cols = {r[1] for r in conn.execute("PRAGMA table_info(companion_devices)").fetchall()}
+            if "challenge_key" not in cols:
+                conn.execute("ALTER TABLE companion_devices ADD COLUMN challenge_key TEXT")
+            conn.execute(
+                """
+                CREATE INDEX IF NOT EXISTS idx_companion_token_hash
+                ON companion_devices(token_hash)
+                """
             )
-            """
-        )
-        conn.execute(
-            """
-            CREATE TABLE IF NOT EXISTS pairing_rate_limits (
-                source_key TEXT PRIMARY KEY,
-                failure_count INTEGER NOT NULL DEFAULT 0,
-                window_start TEXT NOT NULL,
-                blocked_until TEXT
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS session_principal_registry (
+                    session_id TEXT PRIMARY KEY,
+                    owner_principal_id TEXT NOT NULL,
+                    isolated INTEGER NOT NULL DEFAULT 0,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                )
+                """
             )
-            """
-        )
-        conn.execute(
-            """
-            CREATE TABLE IF NOT EXISTS request_idempotency (
-                principal_id TEXT NOT NULL,
-                endpoint TEXT NOT NULL,
-                request_id TEXT NOT NULL,
-                status TEXT NOT NULL,
-                response_json TEXT,
-                created_at TEXT NOT NULL,
-                updated_at TEXT NOT NULL,
-                PRIMARY KEY (principal_id, endpoint, request_id)
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS session_access_grants (
+                    session_id TEXT NOT NULL,
+                    principal_id TEXT NOT NULL,
+                    granted_by TEXT NOT NULL,
+                    granted_at TEXT NOT NULL,
+                    PRIMARY KEY (session_id, principal_id)
+                )
+                """
             )
-            """
-        )
-        conn.commit()
-    finally:
-        conn.close()
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS pairing_rate_limits (
+                    source_key TEXT PRIMARY KEY,
+                    failure_count INTEGER NOT NULL DEFAULT 0,
+                    window_start TEXT NOT NULL,
+                    blocked_until TEXT
+                )
+                """
+            )
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS request_idempotency (
+                    principal_id TEXT NOT NULL,
+                    endpoint TEXT NOT NULL,
+                    request_id TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    response_json TEXT,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    PRIMARY KEY (principal_id, endpoint, request_id)
+                )
+                """
+            )
+            conn.commit()
+            post_ident = _file_identity(db_path)
+            if post_ident is not None:
+                sv = conn.execute("PRAGMA schema_version").fetchone()[0]
+                if sv:
+                    _SCHEMA_INITIALIZED_DBS[post_ident] = int(sv)
+                _WAL_CONFIGURED_DBS.add(post_ident)
+        finally:
+            conn.close()
 
 
 @dataclass
@@ -927,6 +977,87 @@ def check_principal_device_policy(
         return False, "cross_device_forbidden"
 
     return False, "unauthorized_principal"
+
+
+def authorize_sessions_batch(
+    principal_id: Optional[str],
+    session_ids: Any,
+    *,
+    required_scope: Optional[str] = "sessions",
+) -> set[str]:
+    """
+    Batch-evaluate session authorization for a single request using a single SQLite connection.
+    Never caches revocations across requests; preserves exact check_principal_device_policy() semantics.
+    """
+    unique_ids = [s for s in dict.fromkeys(session_ids or []) if s]
+    if not principal_id or not unique_ids:
+        return set()
+
+    dev_id = extract_device_id_from_principal(principal_id)
+    init_device_trust_tables()
+    conn = _get_connection()
+    try:
+        dev_record: Optional[TrustedDevice] = None
+        if dev_id:
+            drow = conn.execute("SELECT * FROM companion_devices WHERE device_id = ?", (dev_id,)).fetchone()
+            if drow is not None:
+                dev_record = _row_to_device(drow)
+                if dev_record.is_revoked:
+                    return set()
+                if required_scope and not dev_record.has_scope(required_scope):
+                    return set()
+
+        if not (
+            principal_id == "desktop:loopback"
+            or principal_id.startswith("device:companion")
+            or principal_id.startswith("user")
+        ):
+            return set()
+
+        owners: dict[str, tuple[str, bool]] = {}
+        grants: set[str] = set()
+        chunk_size = 400
+        for idx in range(0, len(unique_ids), chunk_size):
+            chunk = unique_ids[idx:idx + chunk_size]
+            placeholders = ",".join("?" for _ in chunk)
+            for row in conn.execute(
+                f"SELECT session_id, owner_principal_id, isolated FROM session_principal_registry WHERE session_id IN ({placeholders})",
+                chunk,
+            ).fetchall():
+                owners[row["session_id"]] = (row["owner_principal_id"], bool(row["isolated"]))
+            for row in conn.execute(
+                f"SELECT session_id FROM session_access_grants WHERE principal_id = ? AND session_id IN ({placeholders})",
+                [principal_id, *chunk],
+            ).fetchall():
+                grants.add(row["session_id"])
+
+        allowed: set[str] = set()
+        is_comp = principal_id.startswith("device:companion")
+        has_desktop_scope = bool(
+            dev_record is not None
+            and (
+                dev_record.has_scope("tools:confirm:desktop" if required_scope == "tools:confirm" else "sessions:desktop")
+                or dev_record.has_scope("sessions:desktop")
+            )
+        )
+        for sid in unique_ids:
+            owner_info = owners.get(sid)
+            target_owner = owner_info[0] if owner_info else "desktop:loopback"
+            target_isolated = owner_info[1] if owner_info else False
+
+            if sid in grants or principal_id == target_owner:
+                allowed.add(sid)
+            elif target_isolated:
+                continue
+            elif principal_id == "desktop:loopback":
+                if target_owner.startswith("device:companion") or target_owner == "desktop:loopback":
+                    allowed.add(sid)
+            elif is_comp and target_owner == "desktop:loopback":
+                if dev_record is None or has_desktop_scope:
+                    allowed.add(sid)
+        return allowed
+    finally:
+        conn.close()
 
 
 def begin_idempotent_request(

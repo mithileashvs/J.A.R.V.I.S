@@ -157,13 +157,19 @@ from app.pipeline import (
 from app.ws.manager import manager
 
 
+_WARMUP_TASK: Optional[asyncio.Task] = None
+_MODEL_CHECK_TASK: Optional[asyncio.Task] = None
+
+
 # ── Bounded Non-Blocking Startup Warm-up ───────────────────
 async def _warm_ollama() -> None:
     """Ping Ollama with identical runner/sampling options to normal chat defaults."""
     try:
         from app.ai.ollama_options import get_ollama_client, get_ollama_options, DEFAULT_KEEP_ALIVE
         from app.ai.llm_orchestrator import _chat_call
-        warmup_client = get_ollama_client(5.0)
+        # Cold loading qwen3.5:4b on 16GB RAM + RTX 4050 measured ~6.75s; allow 15s read budget
+        # without delaying FastAPI readiness (runs in background create_task).
+        warmup_client = get_ollama_client(15.0)
         await asyncio.wait_for(
             asyncio.to_thread(
                 _chat_call,
@@ -174,14 +180,41 @@ async def _warm_ollama() -> None:
                 keep_alive=DEFAULT_KEEP_ALIVE,
                 think=False,
             ),
-            timeout=5.0,
+            timeout=15.0,
         )
         print(f"[JARVIS] Ollama verified — model {OLLAMA_MODEL} ready.")
         log_event("ollama_ready", f"Ollama model {OLLAMA_MODEL} loaded and ready")
+    except asyncio.CancelledError:
+        logger.debug("[STARTUP] Ollama warm-up task cancelled during shutdown.")
+        raise
     except Exception as e:
-        err_msg = str(e).strip() or "timed out after 5.0s"
+        err_msg = str(e).strip() or "timed out after 15.0s"
         print(f"[JARVIS] WARNING: Ollama warm-up skipped or timed out: {err_msg}")
         log_event("error", f"Ollama not available or warm-up timed out: {err_msg}")
+
+
+async def _check_models_bg() -> None:
+    """Run lightweight ollama.list() model inventory check off the startup critical path."""
+    try:
+        availability = await asyncio.to_thread(model_selector.check_model_availability)
+        for label, info in availability["models"].items():
+            if info["name"] and not info["available"]:
+                print(f"[JARVIS] WARNING: configured {label} model '{info['name']}' does not appear to be pulled in Ollama.")
+            elif info["name"]:
+                print(f"[JARVIS] Model check: {label} = {info['name']} (available)")
+    except asyncio.CancelledError:
+        logger.debug("[STARTUP] Model inventory background task cancelled during shutdown.")
+        raise
+    except Exception as e:
+        logger.debug(f"[MODEL] Background availability check notice: {e}")
+
+
+def get_startup_background_tasks() -> dict[str, bool]:
+    """Return active state of tracked background startup workers for verification/accounting."""
+    return {
+        "warmup_active": bool(_WARMUP_TASK is not None and not _WARMUP_TASK.done()),
+        "model_check_active": bool(_MODEL_CHECK_TASK is not None and not _MODEL_CHECK_TASK.done()),
+    }
 
 
 # ── Lifespan ───────────────────────────────────────────────
@@ -236,18 +269,14 @@ async def lifespan(app: FastAPI):
     proactive_engine.proactive_engine.set_broadcast_fn(manager.broadcast)
     proactive_engine.proactive_engine.start()
 
-    # Non-blocking bounded warm-up (Phase 1E): do not block FastAPI startup
-    asyncio.create_task(_warm_ollama())
-
-    # Model-routing availability check (lightweight — ollama.list(),
-    # not a generation call): confirms the coding/vision models are
-    # actually pulled, without downloading anything automatically.
-    availability = model_selector.check_model_availability()
-    for label, info in availability["models"].items():
-        if info["name"] and not info["available"]:
-            print(f"[JARVIS] WARNING: configured {label} model '{info['name']}' does not appear to be pulled in Ollama.")
-        elif info["name"]:
-            print(f"[JARVIS] Model check: {label} = {info['name']} (available)")
+    # Non-blocking bounded single-flight warm-up & model-routing availability check:
+    # Neither blocks FastAPI server readiness (~2s saved when Ollama is cold/offline),
+    # and both task handles are tracked and cancelled cleanly on shutdown.
+    global _WARMUP_TASK, _MODEL_CHECK_TASK
+    if _WARMUP_TASK is None or _WARMUP_TASK.done():
+        _WARMUP_TASK = asyncio.create_task(_warm_ollama())
+    if _MODEL_CHECK_TASK is None or _MODEL_CHECK_TASK.done():
+        _MODEL_CHECK_TASK = asyncio.create_task(_check_models_bg())
 
     # Start the fully local voice pipeline (faster-whisper + piper)
     print("[JARVIS] Initializing local voice pipeline (faster-whisper + piper)...")
@@ -257,20 +286,30 @@ async def lifespan(app: FastAPI):
     from app.core.process_guard import write_pid_file, remove_pid_file
     write_pid_file(port=getattr(config, "BACKEND_PORT", 8000), host=getattr(config, "BACKEND_HOST", "127.0.0.1"))
 
-    yield
-
-    print("[JARVIS] Shutting down...")
-    remove_pid_file(only_if_pid=os.getpid())
-    stop_agent()
-    # Kill any still-running background tasks (Phase 4 Feature 3) so a
-    # monitored `npm run dev` doesn't outlive this backend process as
-    # an orphan subprocess.
-    background_tasks.task_manager.shutdown_all()
-    # Graceful shutdown of the health-monitor loop (Feature 6
-    # requirement) — no-op if it was never started.
-    project_health_monitor.stop_auto_monitor()
-    proactive_engine.proactive_engine.stop()
-    log_event("system_stop", "JARVIS backend shutting down")
+    try:
+        yield
+    finally:
+        print("[JARVIS] Shutting down...")
+        for task_ref_name in ("_WARMUP_TASK", "_MODEL_CHECK_TASK"):
+            bg_task = globals().get(task_ref_name)
+            if bg_task is not None and not bg_task.done():
+                bg_task.cancel()
+                try:
+                    await asyncio.wait_for(asyncio.shield(bg_task), timeout=1.0)
+                except (asyncio.CancelledError, asyncio.TimeoutError, Exception):
+                    pass
+            globals()[task_ref_name] = None
+        remove_pid_file(only_if_pid=os.getpid())
+        stop_agent()
+        # Kill any still-running background tasks (Phase 4 Feature 3) so a
+        # monitored `npm run dev` doesn't outlive this backend process as
+        # an orphan subprocess.
+        background_tasks.task_manager.shutdown_all()
+        # Graceful shutdown of the health-monitor loop (Feature 6
+        # requirement) — no-op if it was never started.
+        project_health_monitor.stop_auto_monitor()
+        proactive_engine.proactive_engine.stop()
+        log_event("system_stop", "JARVIS backend shutting down")
 
 
 # ── FastAPI App ────────────────────────────────────────────

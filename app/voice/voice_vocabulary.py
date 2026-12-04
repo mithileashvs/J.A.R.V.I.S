@@ -54,8 +54,21 @@ _STT_PROMPT_CACHE: Dict[str, Any] = {
 }
 
 
+_PROJECT_FILES_CACHE: Dict[Tuple[str, int], Tuple[float, List[str]]] = {}
+_PROJECT_FILES_CACHE_TTL_S = 30.0
+
+
 def get_git_branch() -> str:
-    """Return active git branch safely."""
+    """Return active git branch safely (fast .git/HEAD read before subprocess fallback)."""
+    try:
+        head_path = os.path.join(os.getcwd(), ".git", "HEAD")
+        if os.path.exists(head_path):
+            with open(head_path, "r", encoding="utf-8") as f:
+                content = f.read().strip()
+                if content.startswith("ref: refs/heads/"):
+                    return content[len("ref: refs/heads/"):]
+    except Exception:
+        pass
     try:
         res = subprocess.run(
             ["git", "rev-parse", "--abbrev-ref", "HEAD"],
@@ -67,24 +80,27 @@ def get_git_branch() -> str:
             return res.stdout.strip()
     except Exception:
         pass
-    try:
-        head_path = os.path.join(os.getcwd(), ".git", "HEAD")
-        if os.path.exists(head_path):
-            with open(head_path, "r", encoding="utf-8") as f:
-                content = f.read().strip()
-                if content.startswith("ref: refs/heads/"):
-                    return content[len("ref: refs/heads/"):]
-    except Exception:
-        pass
     return "main"
 
 
-def get_project_files(max_files: int = 60) -> List[str]:
-    """Scan workspace for project files (excluding venv, git, cache)."""
+def get_project_files(max_files: int = 60, *, force_refresh: bool = False) -> List[str]:
+    """Scan workspace for project files (excluding build/cache/venv dirs) with bounded short TTL cache."""
+    root = os.path.abspath(os.getcwd())
+    cache_key = (root, max_files)
+    now = time.monotonic()
+    if not force_refresh and cache_key in _PROJECT_FILES_CACHE:
+        cached_at, cached_list = _PROJECT_FILES_CACHE[cache_key]
+        if now - cached_at < _PROJECT_FILES_CACHE_TTL_S:
+            return list(cached_list)
+
     collected: List[str] = []
-    root = os.getcwd()
-    exclude_dirs = {".git", "venv", ".venv", "__pycache__", "node_modules", "brain", ".gemini", "reports", "backups", "scratch"}
+    exclude_dirs = {
+        ".git", "venv", ".venv", "__pycache__", "node_modules", "brain", ".gemini",
+        "reports", "backups", "scratch", "build", ".dart_tool", ".gradle",
+        ".pytest_cache", ".ruff_cache", "data", "logs", "models",
+    }
     valid_exts = {".py", ".js", ".html", ".css", ".md", ".txt", ".json", ".yaml", ".bat"}
+    cap = max_files * 2
 
     for dirpath, dirnames, filenames in os.walk(root):
         dirnames[:] = [d for d in dirnames if d not in exclude_dirs]
@@ -93,13 +109,15 @@ def get_project_files(max_files: int = 60) -> List[str]:
             if ext in valid_exts:
                 rel = os.path.relpath(os.path.join(dirpath, f), root).replace("\\", "/")
                 collected.append(rel)
-                if len(collected) >= max_files * 2:
+                if len(collected) >= cap:
                     break
-        if len(collected) >= max_files * 2:
+        if len(collected) >= cap:
             break
 
     collected.sort(key=lambda p: (0 if p.startswith("app/") else (1 if "/" not in p else 2), p))
-    return collected[:max_files]
+    result = collected[:max_files]
+    _PROJECT_FILES_CACHE[cache_key] = (now, result)
+    return list(result)
 
 
 def build_stt_prompt(session_id: Optional[str] = None, *, force_refresh: bool = False) -> str:

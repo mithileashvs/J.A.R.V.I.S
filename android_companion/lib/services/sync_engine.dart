@@ -136,28 +136,44 @@ class SyncEngine {
     final changes = data['changes'] as Map<String, dynamic>;
     int count = 0;
 
-    // 2. Process Notes
+    // 2. Process Notes (batch non-deleted updates to avoid O(N^2) preference serialization)
     final rawNotes = changes['notes'] as List<dynamic>? ?? [];
+    final notesToMerge = <Note>[];
     for (final item in rawNotes) {
       final n = item as Map<String, dynamic>;
       if (n['deleted_at'] != null) {
+        if (notesToMerge.isNotEmpty) {
+          await noteService.mergeRemoteNotes(notesToMerge);
+          notesToMerge.clear();
+        }
         await noteService.deleteNote(n['id'].toString());
       } else {
-        await noteService.mergeRemoteNotes([Note.fromMap(n)]);
+        notesToMerge.add(Note.fromMap(n));
       }
       count++;
     }
+    if (notesToMerge.isNotEmpty) {
+      await noteService.mergeRemoteNotes(notesToMerge);
+    }
 
-    // 3. Process Reminders
+    // 3. Process Reminders (batch non-deleted updates to avoid repeated SharedPreferences writes)
     final rawReminders = changes['reminders'] as List<dynamic>? ?? [];
+    final remindersToMerge = <Reminder>[];
     for (final item in rawReminders) {
       final r = item as Map<String, dynamic>;
       if (r['deleted_at'] != null) {
+        if (remindersToMerge.isNotEmpty) {
+          await reminderService.mergeRemoteReminders(remindersToMerge);
+          remindersToMerge.clear();
+        }
         await reminderService.deleteReminder(r['id'].toString());
       } else {
-        await reminderService.mergeRemoteReminders([Reminder.fromMap(r)]);
+        remindersToMerge.add(Reminder.fromMap(r));
       }
       count++;
+    }
+    if (remindersToMerge.isNotEmpty) {
+      await reminderService.mergeRemoteReminders(remindersToMerge);
     }
 
     // 4. Process Conflicts

@@ -347,12 +347,14 @@ class LocalVoiceService:
         def _load():
             try:
                 from faster_whisper import WhisperModel
-                logger.info(f"[LOCAL-VOICE] Loading Whisper '{self.whisper_model_size}' on {self.device}...")
+                cpu_threads = min(8, max(4, (os.cpu_count() or 8) - 2)) if self.device == "cpu" else 4
+                logger.info(f"[LOCAL-VOICE] Loading Whisper '{self.whisper_model_size}' on {self.device} (threads={cpu_threads})...")
                 try:
                     w_model = WhisperModel(
                         self.whisper_model_size,
                         device=self.device,
                         compute_type=self.compute_type,
+                        cpu_threads=cpu_threads,
                     )
                     # Verify runtime execution on CUDA (catches missing cublas DLLs before actual use)
                     if self.device == "cuda":
@@ -364,10 +366,12 @@ class LocalVoiceService:
                         logger.warning(f"[LOCAL-VOICE] CUDA Whisper initialization/runtime probe failed ({w_err}); falling back to CPU.")
                         self.device = "cpu"
                         self.compute_type = "int8"
+                        fallback_threads = min(8, max(4, (os.cpu_count() or 8) - 2))
                         w_model = WhisperModel(
                             self.whisper_model_size,
                             device="cpu",
                             compute_type="int8",
+                            cpu_threads=fallback_threads,
                         )
                     else:
                         raise
@@ -736,6 +740,7 @@ class LocalVoiceService:
                             self.whisper_model_size,
                             device="cpu",
                             compute_type="int8",
+                            cpu_threads=min(8, max(4, (os.cpu_count() or 8) - 2)),
                         )
                         retry_segs, retry_info = self._whisper_model.transcribe(
                             audio_input,

@@ -1,18 +1,35 @@
 import json
 import logging
+import os
 import sqlite3
 from datetime import datetime, timezone
 from typing import Any, Optional
 from app.config import DB_PATH
 
 logger = logging.getLogger("jarvis-memory")
+_MEMORY_WAL_DBS: set[tuple[str, int, int]] = set()
+
+
+def _mem_file_identity(path: str) -> Optional[tuple[str, int, int]]:
+    abs_p = os.path.abspath(path)
+    try:
+        st = os.stat(abs_p)
+        if st.st_size <= 0:
+            return None
+        return (abs_p, int(st.st_dev), int(st.st_ino))
+    except OSError:
+        return None
 
 
 # ── Database Setup ─────────────────────────────────────────
 def get_connection() -> sqlite3.Connection:
     conn = sqlite3.connect(DB_PATH, check_same_thread=False, timeout=10.0)
+    ident = _mem_file_identity(DB_PATH)
     try:
-        conn.execute("PRAGMA journal_mode = WAL;")
+        if ident is None or ident not in _MEMORY_WAL_DBS:
+            conn.execute("PRAGMA journal_mode = WAL;")
+            if ident is not None:
+                _MEMORY_WAL_DBS.add(ident)
         conn.execute("PRAGMA synchronous = NORMAL;")
         conn.execute("PRAGMA busy_timeout = 5000;")
     except Exception:
@@ -84,9 +101,11 @@ def init_db():
     """)
 
     # Performance Optimization (Audit Phase 3 & 7):
-    # Index conversations by session_id and timestamp, and system_events by timestamp.
+    # Index conversations by session_id + timestamp/id, and system_events by timestamp.
     cursor.execute("CREATE INDEX IF NOT EXISTS idx_conversations_session ON conversations(session_id)")
     cursor.execute("CREATE INDEX IF NOT EXISTS idx_conversations_timestamp ON conversations(timestamp)")
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_conversations_session_ts ON conversations(session_id, timestamp)")
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_conversations_session_id ON conversations(session_id, id)")
     cursor.execute("CREATE INDEX IF NOT EXISTS idx_system_events_timestamp ON system_events(timestamp)")
     cursor.execute("CREATE INDEX IF NOT EXISTS idx_notes_updated ON notes(updated_at)")
     cursor.execute("CREATE INDEX IF NOT EXISTS idx_notes_pinned ON notes(is_pinned)")
@@ -124,19 +143,22 @@ def init_db():
 # stored record intact (export still works) while making "cleared"
 # actually mean cleared everywhere the user can see it — including the
 # voice greeting, which reads get_all_history().
-def _get_meta(key: str) -> Optional[str]:
-    conn = get_connection()
-    cursor = conn.cursor()
+def _get_meta_on_cursor(cursor: sqlite3.Cursor, key: str) -> Optional[str]:
     try:
         cursor.execute("SELECT value FROM meta WHERE key = ?", (key,))
         row = cursor.fetchone()
     except sqlite3.OperationalError:
-        # meta table predates this schema (old DB file) — treat as unset
-        # rather than failing every history read.
         return None
+    return row["value"] if row else None
+
+
+def _get_meta(key: str) -> Optional[str]:
+    conn = get_connection()
+    cursor = conn.cursor()
+    try:
+        return _get_meta_on_cursor(cursor, key)
     finally:
         conn.close()
-    return row["value"] if row else None
 
 
 def _set_meta(key: str, value: str) -> None:
@@ -155,6 +177,15 @@ def get_history_watermark() -> Optional[str]:
     """ISO timestamp; messages at or before it are hidden from history
     reads. None when the chat has never been cleared."""
     return _get_meta("history_watermark")
+
+
+_orig_get_history_watermark = get_history_watermark
+
+
+def _read_history_watermark(cursor: sqlite3.Cursor) -> Optional[str]:
+    if get_history_watermark is _orig_get_history_watermark:
+        return _get_meta_on_cursor(cursor, "history_watermark")
+    return get_history_watermark()
 
 
 def set_history_watermark(timestamp: Optional[str] = None) -> str:
@@ -215,22 +246,23 @@ def list_sessions() -> list:
 _TITLE_MAX_LEN = 42
 
 
-def _derive_session_title(session_id: str) -> str:
-    """First real user message in the session, trimmed to a short
-    label. Deliberately not an LLM call — this is a UI list label, not
-    a summary, and must work even when Ollama is unavailable. Falls
-    back to the stored placeholder title if the session somehow has no
-    user message yet (mid-flight session, or an assistant-only greeting)."""
-    conn = get_connection()
-    cursor = conn.cursor()
-    cursor.execute("""
-        SELECT content FROM conversations
-        WHERE session_id = ? AND role = 'user'
-        ORDER BY timestamp ASC
-        LIMIT 1
-    """, (session_id,))
-    row = cursor.fetchone()
-    conn.close()
+def _derive_session_title(session_id: str, cursor: Optional[sqlite3.Cursor] = None) -> str:
+    """First real user message in the session, trimmed to a short label."""
+    own_conn = None
+    if cursor is None:
+        own_conn = get_connection()
+        cursor = own_conn.cursor()
+    try:
+        cursor.execute("""
+            SELECT content FROM conversations
+            WHERE session_id = ? AND role = 'user'
+            ORDER BY timestamp ASC
+            LIMIT 1
+        """, (session_id,))
+        row = cursor.fetchone()
+    finally:
+        if own_conn is not None:
+            own_conn.close()
     if not row or not (row["content"] or "").strip():
         return "JARVIS Session"
     text = " ".join(row["content"].split())
@@ -271,47 +303,49 @@ def list_previous_sessions(exclude_session_id: Optional[str] = None, limit: int 
     """
     safe_limit = validate_history_limit(limit, default=50, min_limit=1, max_limit=100)
     conn = get_connection()
-    cursor = conn.cursor()
-    watermark = get_history_watermark()
+    try:
+        cursor = conn.cursor()
+        watermark = _read_history_watermark(cursor)
 
-    if watermark:
-        cursor.execute("""
-            SELECT s.id, s.created_at, s.updated_at,
-                   COUNT(c.id) AS visible_count
-            FROM sessions s
-            LEFT JOIN conversations c
-                ON c.session_id = s.id AND c.timestamp > ?
-            GROUP BY s.id
-            HAVING visible_count > 0
-            ORDER BY s.updated_at DESC
-            LIMIT ?
-        """, (watermark, safe_limit + 1))
-    else:
-        cursor.execute("""
-            SELECT s.id, s.created_at, s.updated_at,
-                   s.message_count AS visible_count
-            FROM sessions s
-            WHERE s.message_count > 0
-            ORDER BY s.updated_at DESC
-            LIMIT ?
-        """, (safe_limit + 1,))
-    rows = [dict(r) for r in cursor.fetchall()]
-    conn.close()
+        if watermark:
+            cursor.execute("""
+                SELECT s.id, s.created_at, s.updated_at,
+                       COUNT(c.id) AS visible_count
+                FROM sessions s
+                LEFT JOIN conversations c
+                    ON c.session_id = s.id AND c.timestamp > ?
+                GROUP BY s.id
+                HAVING visible_count > 0
+                ORDER BY s.updated_at DESC
+                LIMIT ?
+            """, (watermark, safe_limit + 1))
+        else:
+            cursor.execute("""
+                SELECT s.id, s.created_at, s.updated_at,
+                       s.message_count AS visible_count
+                FROM sessions s
+                WHERE s.message_count > 0
+                ORDER BY s.updated_at DESC
+                LIMIT ?
+            """, (safe_limit + 1,))
+        rows = [dict(r) for r in cursor.fetchall()]
 
-    result = []
-    for row in rows:
-        if exclude_session_id and row["id"] == exclude_session_id:
-            continue
-        result.append({
-            "session_id": row["id"],
-            "title": _derive_session_title(row["id"]),
-            "created_at": row["created_at"],
-            "updated_at": row["updated_at"],
-            "message_count": row["visible_count"],
-        })
-        if len(result) >= limit:
-            break
-    return result
+        result = []
+        for row in rows:
+            if exclude_session_id and row["id"] == exclude_session_id:
+                continue
+            result.append({
+                "session_id": row["id"],
+                "title": _derive_session_title(row["id"], cursor=cursor),
+                "created_at": row["created_at"],
+                "updated_at": row["updated_at"],
+                "message_count": row["visible_count"],
+            })
+            if len(result) >= limit:
+                break
+        return result
+    finally:
+        conn.close()
 
 
 # ── Message Management ─────────────────────────────────────
@@ -321,15 +355,17 @@ def save_message(
     content: str,
     metadata: Optional[dict] = None
 ) -> dict:
-    # Ensure session exists
-    create_session(session_id)
-
     conn = get_connection()
     cursor = conn.cursor()
     now = datetime.now(timezone.utc).replace(tzinfo=None).isoformat()
     meta = json.dumps(metadata or {})
 
     try:
+        # Ensure session exists inside the same connection & transaction (1 conn instead of 2)
+        cursor.execute("""
+            INSERT OR IGNORE INTO sessions (id, created_at, updated_at, title)
+            VALUES (?, ?, ?, ?)
+        """, (session_id, now, now, "JARVIS Session"))
         # Check for immediate duplicate persistence (retry within 1.5s with identical session_id, role, content)
         cursor.execute("""
             SELECT id, timestamp, metadata FROM conversations
@@ -388,7 +424,7 @@ def get_history(session_id: str, limit: int = 50) -> list:
     conn = get_connection()
     cursor = conn.cursor()
 
-    watermark = get_history_watermark()
+    watermark = _read_history_watermark(cursor)
     if watermark:
         cursor.execute("""
             SELECT * FROM (
@@ -426,7 +462,7 @@ def get_all_history(limit: int = 100) -> list:
     conn = get_connection()
     cursor = conn.cursor()
 
-    watermark = get_history_watermark()
+    watermark = _read_history_watermark(cursor)
     if watermark:
         cursor.execute("""
             SELECT c.*, s.title as session_title

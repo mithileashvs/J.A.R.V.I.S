@@ -553,21 +553,53 @@ class WorkflowEngine:
         # to "whatever the user is currently doing in this session."
         self._latest_by_session: dict[str, str] = {}
         self._interrupted_workflows: dict[str, Workflow] = {}
+        self._initialized_db_keys: dict[tuple[str, int, int], int] = {}
+        self._wal_db_keys: set[tuple[str, int, int]] = set()
         self._init_workflow_db()
         self.restore_active_workflows()
+
+    @staticmethod
+    def _db_file_identity(db_path: str) -> Optional[tuple[str, int, int]]:
+        abs_p = os.path.abspath(db_path)
+        try:
+            st = os.stat(abs_p)
+            if st.st_size <= 0:
+                return None
+            return (abs_p, int(st.st_dev), int(st.st_ino))
+        except OSError:
+            return None
 
     def _get_db_connection(self) -> sqlite3.Connection:
         import app.config as config
         db_path = os.getenv("JARVIS_DB_PATH", getattr(config, "DB_PATH", "jarvis_memory.db"))
         conn = sqlite3.connect(db_path, timeout=5.0)
+        ident = self._db_file_identity(db_path)
         try:
-            conn.execute("PRAGMA journal_mode = WAL;")
+            if ident is None or ident not in self._wal_db_keys:
+                conn.execute("PRAGMA journal_mode = WAL;")
+                post_wal = self._db_file_identity(db_path)
+                if post_wal is not None:
+                    self._wal_db_keys.add(post_wal)
+            conn.execute("PRAGMA synchronous = NORMAL;")
             conn.execute("PRAGMA busy_timeout = 5000;")
         except Exception:
             pass
         return conn
 
     def _init_workflow_db(self) -> None:
+        import app.config as config
+        db_path = os.getenv("JARVIS_DB_PATH", getattr(config, "DB_PATH", "jarvis_memory.db"))
+        ident = self._db_file_identity(db_path)
+        if ident is not None and ident in self._initialized_db_keys:
+            try:
+                conn_check = self._get_db_connection()
+                sv = conn_check.execute("PRAGMA schema_version").fetchone()[0]
+                conn_check.close()
+                if sv and sv == self._initialized_db_keys.get(ident):
+                    return
+                self._initialized_db_keys.pop(ident, None)
+            except Exception:
+                self._initialized_db_keys.pop(ident, None)
         try:
             conn = self._get_db_connection()
             cursor = conn.cursor()
@@ -626,6 +658,12 @@ class WorkflowEngine:
                 );
             """)
             conn.commit()
+            post_ident = self._db_file_identity(db_path)
+            if post_ident is not None:
+                sv = conn.execute("PRAGMA schema_version").fetchone()[0]
+                if sv:
+                    self._initialized_db_keys[post_ident] = int(sv)
+                self._wal_db_keys.add(post_ident)
             conn.close()
         except Exception as e:
             logger.warning(f"[workflow] Failed to initialize active_workflows table: {e}")

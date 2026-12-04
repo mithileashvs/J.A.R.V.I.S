@@ -33,8 +33,24 @@ import math
 import os
 import re
 import sqlite3
+import threading
 import time
 import uuid
+
+_UM_INIT_LOCK = threading.Lock()
+_UM_INITIALIZED_DBS: dict[tuple[str, int, int], int] = {}
+_UM_WAL_DBS: set[tuple[str, int, int]] = set()
+
+
+def _um_file_identity(path: str) -> Optional[tuple[str, int, int]]:
+    abs_p = os.path.abspath(path)
+    try:
+        st = os.stat(abs_p)
+        if st.st_size <= 0:
+            return None
+        return (abs_p, int(st.st_dev), int(st.st_ino))
+    except OSError:
+        return None
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from enum import Enum
@@ -337,6 +353,11 @@ def _ensure_schema_on_connection(conn: sqlite3.Connection) -> None:
     cursor.execute("CREATE INDEX IF NOT EXISTS idx_unified_mem_status ON unified_memories(status)")
 
     try:
+        fts_existed = bool(
+            cursor.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='unified_memories_fts'"
+            ).fetchone()
+        )
         cursor.execute("""
             CREATE VIRTUAL TABLE IF NOT EXISTS unified_memories_fts USING fts5(
                 content,
@@ -361,30 +382,62 @@ def _ensure_schema_on_connection(conn: sqlite3.Connection) -> None:
                 INSERT INTO unified_memories_fts(rowid, content, key) VALUES (new.rowid, new.content, coalesce(new.key, ''));
             END;
         """)
+        if not fts_existed:
+            cursor.execute("INSERT INTO unified_memories_fts(unified_memories_fts) VALUES('rebuild')")
     except Exception:
         pass
     conn.commit()
 
 
 def get_connection() -> sqlite3.Connection:
-    conn = sqlite3.connect(get_db_path(), check_same_thread=False, timeout=10.0)
+    db_path = get_db_path()
+    conn = sqlite3.connect(db_path, check_same_thread=False, timeout=10.0)
+    ident = _um_file_identity(db_path)
     try:
-        conn.execute("PRAGMA journal_mode = WAL;")
+        if ident is None or ident not in _UM_WAL_DBS:
+            conn.execute("PRAGMA journal_mode = WAL;")
+            post_wal_ident = _um_file_identity(db_path)
+            if post_wal_ident is not None:
+                _UM_WAL_DBS.add(post_wal_ident)
         conn.execute("PRAGMA synchronous = NORMAL;")
         conn.execute("PRAGMA busy_timeout = 5000;")
     except Exception:
         pass
     conn.row_factory = sqlite3.Row
-    # Fast check: auto-initialize if unified_memories table does not exist or has legacy schema
-    cursor = conn.cursor()
-    cursor.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='unified_memories'")
-    if not cursor.fetchone():
-        _ensure_schema_on_connection(conn)
-    else:
-        existing_cols = {r[1] for r in cursor.execute("PRAGMA table_info(unified_memories)").fetchall()}
-        required_cols = {"user_id", "subcategory", "session_id", "status"}
-        if not required_cols.issubset(existing_cols):
+    if ident is not None and ident in _UM_INITIALIZED_DBS:
+        try:
+            sv = conn.execute("PRAGMA schema_version").fetchone()[0]
+            if sv and sv == _UM_INITIALIZED_DBS.get(ident):
+                return conn
+        except Exception:
+            pass
+
+    with _UM_INIT_LOCK:
+        ident = _um_file_identity(db_path)
+        if ident is not None and ident in _UM_INITIALIZED_DBS:
+            try:
+                sv = conn.execute("PRAGMA schema_version").fetchone()[0]
+                if sv and sv == _UM_INITIALIZED_DBS.get(ident):
+                    return conn
+            except Exception:
+                pass
+            _UM_INITIALIZED_DBS.pop(ident, None)
+        # First check or schema mismatch for this DB file identity: ensure table & columns exist
+        cursor = conn.cursor()
+        cursor.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='unified_memories'")
+        if not cursor.fetchone():
             _ensure_schema_on_connection(conn)
+        else:
+            existing_cols = {r[1] for r in cursor.execute("PRAGMA table_info(unified_memories)").fetchall()}
+            required_cols = {"user_id", "subcategory", "session_id", "status"}
+            if not required_cols.issubset(existing_cols):
+                _ensure_schema_on_connection(conn)
+        post_ident = _um_file_identity(db_path)
+        if post_ident is not None:
+            sv = conn.execute("PRAGMA schema_version").fetchone()[0]
+            if sv:
+                _UM_INITIALIZED_DBS[post_ident] = int(sv)
+            _UM_WAL_DBS.add(post_ident)
     return conn
 
 
@@ -462,35 +515,6 @@ def init_unified_memory_db() -> bool:
             except Exception:
                 pass
 
-    # Backfill metadata fields into columns
-    cursor.execute("SELECT id, metadata FROM unified_memories WHERE metadata IS NOT NULL AND metadata != '' AND metadata != '{}'")
-    for row in cursor.fetchall():
-        try:
-            m = json.loads(row["metadata"])
-            u = m.get("user_id")
-            s = m.get("subcategory")
-            sess = m.get("session_id")
-            st = m.get("status")
-            updates = []
-            u_params = []
-            if u:
-                updates.append("user_id = ?")
-                u_params.append(u)
-            if s:
-                updates.append("subcategory = ?")
-                u_params.append(s)
-            if sess:
-                updates.append("session_id = ?")
-                u_params.append(sess)
-            if st:
-                updates.append("status = ?")
-                u_params.append(st)
-            if updates:
-                u_params.append(row["id"])
-                cursor.execute(f"UPDATE unified_memories SET {', '.join(updates)} WHERE id = ?", u_params)
-        except Exception:
-            pass
-
     # Standard indexes
     cursor.execute("CREATE INDEX IF NOT EXISTS idx_unified_user_cat ON unified_memories(user_id, category)")
     cursor.execute("CREATE INDEX IF NOT EXISTS idx_unified_user_subcat ON unified_memories(user_id, subcategory)")
@@ -499,13 +523,20 @@ def init_unified_memory_db() -> bool:
     cursor.execute("CREATE INDEX IF NOT EXISTS idx_unified_mem_expires ON unified_memories(expires_at)")
     cursor.execute("CREATE INDEX IF NOT EXISTS idx_unified_mem_status ON unified_memories(status)")
 
-    # FTS5 Virtual Table & Triggers
+    # FTS5 Virtual Table & Triggers (only rebuild when newly created or out of sync)
     has_fts5 = False
     try:
-        cursor.execute("CREATE VIRTUAL TABLE IF NOT EXISTS _test_fts5 USING fts5(test)")
-        cursor.execute("DROP TABLE IF EXISTS _test_fts5")
+        fts_existed = bool(
+            cursor.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='unified_memories_fts'"
+            ).fetchone()
+        )
+        if not fts_existed:
+            cursor.execute("CREATE VIRTUAL TABLE IF NOT EXISTS _test_fts5 USING fts5(test)")
+            cursor.execute("DROP TABLE IF EXISTS _test_fts5")
         has_fts5 = True
     except Exception as e:
+        fts_existed = False
         logger.warning(f"[unified_memory] FTS5 not available in SQLite: {e}. Falling back to indexed LIKE.")
 
     if has_fts5:
@@ -534,12 +565,25 @@ def init_unified_memory_db() -> bool:
                     INSERT INTO unified_memories_fts(rowid, content, key) VALUES (new.rowid, new.content, coalesce(new.key, ''));
                 END;
             """)
-            cursor.execute("INSERT INTO unified_memories_fts(unified_memories_fts) VALUES('rebuild')")
+            needs_rebuild = migrated or (not fts_existed)
+            if not needs_rebuild:
+                base_cnt = cursor.execute("SELECT count(*) FROM unified_memories").fetchone()[0]
+                fts_cnt = cursor.execute("SELECT count(*) FROM unified_memories_fts_docsize").fetchone()[0]
+                needs_rebuild = (base_cnt != fts_cnt)
+            if needs_rebuild:
+                cursor.execute("INSERT INTO unified_memories_fts(unified_memories_fts) VALUES('rebuild')")
         except Exception as e:
             logger.warning(f"[unified_memory] Error creating FTS5 tables/triggers: {e}")
             has_fts5 = False
 
     conn.commit()
+    db_path = get_db_path()
+    post_ident = _um_file_identity(db_path)
+    if post_ident is not None:
+        sv = conn.execute("PRAGMA schema_version").fetchone()[0]
+        if sv:
+            _UM_INITIALIZED_DBS[post_ident] = int(sv)
+        _UM_WAL_DBS.add(post_ident)
     conn.close()
     logger.info(f"[unified_memory] Database schema initialized (FTS5={has_fts5}).")
     return has_fts5

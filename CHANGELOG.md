@@ -2,6 +2,26 @@
 
 All notable changes to the J.A.R.V.I.S. project are documented in this file.
 
+## [Stabilisation 2.7 - Phase 7: Comprehensive Performance Optimization] - 2026-12-03
+
+### 1. Inference, Startup & Token Streaming Latency (`app/main.py`, `app/ai/llm_orchestrator.py`, `app/conversation/turn_helpers.py`, `app/pipeline.py`)
+- Calibrated `_warm_ollama()` timeout in `app/main.py` from `5.0s` to `15.0s` (measured cold load `3,999.75 ms` inside `_warm_ollama()` / `6.75s` cold CLI load on RTX 4050 `qwen3.5:4b`), moved `model_selector.check_model_availability()` off synchronous FastAPI `lifespan` startup into a background task (`_check_models_bg()`), and tracked/cancelled `_WARMUP_TASK` & `_MODEL_CHECK_TASK` on shutdown so interrupted startups leave zero orphaned workers. Cold FastAPI lifespan dropped from `2,220.72 ms` to `70.12 ms` (`-96.8%`; `2,088 ms -> 98.8 ms` in apples-to-apples `1b8b5a8` worktree runs).
+- Guarded global `ollama._client._client.timeout` setup in `app/ai/llm_orchestrator.py` behind `_DEFAULT_CLIENT_TIMEOUT_CONFIGURED` to eliminate per-call global client mutation overhead.
+- Cached `pytz.timezone("Asia/Kolkata")` once at module import (`_IST_TZ`) in `app/conversation/turn_helpers.py`.
+- Replaced `asyncio.wait_for(..., timeout=0.1)` 10 Hz polling in `app/pipeline.py` (`_stream_tokens_async()`) with event-driven `asyncio.wait(..., return_when=asyncio.FIRST_COMPLETED)`, and passed `preloaded_history` into `_stream_llm_response()` to eliminate duplicate per-turn `get_history()` database queries.
+
+### 2. SQLite, Memory & Session Endpoint Optimization (`app/core/device_trust.py`, `app/api/sessions.py`, `app/memory/unified_memory.py`, `app/memory/memory.py`, `app/automation/workflow_engine.py`)
+- Added file-identity `(abspath, st_dev, st_ino)` schema/WAL initialization caches guarded against `st_size <= 0` empty/recreated DBs and `PRAGMA schema_version` mismatches across `device_trust.py`, `unified_memory.py`, `memory.py`, and `workflow_engine.py`, so temporary test databases, deleted/recreated files, and dropped schemas re-initialize safely (`unified_memory` repeat init dropped from `76.15 ms` mean to `1.83 ms`, `-97.6%`).
+- Removed the duplicate unconditional `unified_memories` backfill scan inside `init_unified_memory_db()`, added FTS5 rebuild during `_ensure_schema_on_connection()` when `unified_memories_fts` is first created, and compared against `unified_memories_fts_docsize` row counts in `init_unified_memory_db()`.
+- Added composite indexes (`idx_conversations_session_ts`, `idx_conversations_session_id`) in `app/memory/memory.py`, consolidated `save_message()` session creation onto a single SQLite connection, reused open cursors in `_derive_session_title()`, and added `_read_history_watermark(cursor)` preserving `unittest.mock.patch("memory.get_history_watermark")` mock compatibility.
+- Added `authorize_sessions_batch()` in `app/core/device_trust.py` (single SQLite connection batch ownership/grant check with zero cross-request revocation cache) and replaced N-connection per-item authorization loops in `app/api/sessions.py` (`/history`, `/sessions`, `/sessions/previous`), reducing companion `GET /history?limit=50` mean latency from `2,702.06 ms` to `13.72 ms` (`-99.49%`).
+
+### 3. Local Voice Pipeline & Non-UI Android Efficiency (`app/voice/voice_vocabulary.py`, `app/voice/local_voice_service.py`, `android_companion/lib/main.dart`, `android_companion/lib/services/sync_engine.dart`)
+- Replaced subprocess git calls in `app/voice/voice_vocabulary.py` (`get_git_branch()`) with fast `.git/HEAD` reads, excluded generated build/cache directories (`build`, `.dart_tool`, `.gradle`, `.pytest_cache`, `.ruff_cache`, `data`, `logs`, `models`) in `get_project_files()`, and added a 30s `(root, max_files)` TTL cache for STT initial prompts.
+- Set CPU Whisper thread allocation in `app/voice/local_voice_service.py` to `min(8, max(4, (os.cpu_count() or 8) - 2))` (`8` threads on 12-logical CPU), reducing synthetic Whisper `small.en` CPU `int8` STT mean latency from `4,298.01 ms` (`RTF 1.139`) to `1,590.13 ms` (`RTF 0.412`, `-63.0%`).
+- Parallelized independent service initializations (`reminderService`, `noteService`, `voiceManager`) and sequential `FlutterSecureStorage` key reads in `android_companion/lib/main.dart` via `Future.wait`, and coalesced consecutive non-deleted remote notes and reminders into batched merge calls inside `android_companion/lib/services/sync_engine.dart`.
+- Added reusable Phase 7 optimization safety regression suites (`tests/unit/test_phase7_optimization_safety.py`, `android_companion/test/phase7_sync_optimization_test.dart`).
+
 ## [Stabilisation 2.6 - Phase 6: Secure Android Companion Integration] - 2026-12-03
 
 ### 1. Desktop-Authorized Companion Pairing, Trust & Revocation (`app/core/device_trust.py`, `app/api/devices.py`, `app/core/network_security.py`)
