@@ -659,7 +659,7 @@ def resolve(
             resolved_message=message,
             was_referential=True,
             confidence=0.0,
-            clarification_prompt="There is no active previous task recorded in this session. Which task would you like me to continue?",
+            clarification_prompt="There is no active previous task recorded in this session. Which task should I continue?",
             notes=["No previous task found in session state."],
             user_override=has_user_override,
         )
@@ -681,7 +681,7 @@ def resolve(
             resolved_message=message,
             was_referential=True,
             confidence=0.0,
-            clarification_prompt="Which previous approach would you like me to reuse?",
+            clarification_prompt="Which previous approach should I reuse?",
             notes=["No prior approach found in recent messages."],
             user_override=has_user_override,
         )

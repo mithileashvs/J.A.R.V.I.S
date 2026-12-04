@@ -1,0 +1,6 @@
+# Copy to android_companion/android/key.properties (untracked / gitignored) for release signing.
+# NEVER commit real keystore files (.jks/.keystore) or populated key.properties to Git.
+storeFile=path/to/your-release-keystore.jks
+storePassword=REPLACE_WITH_KEYSTORE_PASSWORD
+keyAlias=jarvis_release
+keyPassword=REPLACE_WITH_KEY_PASSWORD

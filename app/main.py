@@ -130,6 +130,7 @@ from app.core.network_security import (
     _is_request_authenticated,
     _is_origin_allowed,
     _is_host_allowed,
+    extract_proxy_context,
     resolve_request_principal,
     authorize_session_request,
 )
@@ -240,6 +241,9 @@ async def lifespan(app: FastAPI):
     # created on first use.
     study_assistant.init_study_db()
     reminders.init_reminders_db()
+    from app.core import device_trust as _dt_startup
+    _dt_startup.init_device_trust_tables()
+    _dt_startup.recover_stale_idempotency_records()
     log_event("system_start", "JARVIS backend starting up")
 
     # Phase 4 Feature 3: background task notifications (failure/success)
@@ -601,13 +605,8 @@ async def get_bootstrap_token(request: Request):
     over loopback without compromising security or exposing endpoints to remote attackers.
     """
     client_host = getattr(request.client, "host", "") if request.client else ""
-    forwarded = (
-        request.headers.get("x-forwarded-for")
-        or request.headers.get("x-real-ip")
-        or request.headers.get("cf-connecting-ip")
-        or ""
-    )
-    if not _is_loopback_connection(client_host, forwarded):
+    proxy_ctx = extract_proxy_context(client_host, request.headers)
+    if not proxy_ctx["is_direct_loopback"]:
         return JSONResponse(
             status_code=403,
             content={"detail": "Forbidden: Token bootstrap only permitted from genuine loopback"}
@@ -856,28 +855,65 @@ async def chat(request: ChatRequest, http_req: Request = None):
         or (http_req.headers.get("X-Idempotency-Key") if http_req else None)
     )
     from app.core import device_trust
+    eff_principal = request.principal_id or "desktop:loopback"
+    eff_dev_id = device_trust.extract_device_id_from_principal(eff_principal)
+    chat_scope = None
     if eff_req_id:
+        chat_scope = device_trust.build_idempotency_scope_key(
+            "chat:turn", device_id=eff_dev_id, session_id=sess_id
+        )
+        chat_hash = device_trust.compute_idempotency_payload_hash(
+            "chat:turn", {"message": request.message}, session_id=sess_id
+        )
         idem_state, cached = device_trust.begin_idempotent_request(
-            request.principal_id or "desktop:loopback", "/chat", eff_req_id
+            eff_principal,
+            chat_scope,
+            eff_req_id,
+            payload_hash=chat_hash,
+            device_id=eff_dev_id,
+            session_id=sess_id,
+            logical_operation="chat:turn",
+            is_mutating=True,
         )
         if idem_state == "completed" and cached is not None:
-            return ChatResponse(**cached)
+            replay_payload = dict(cached)
+            replay_timings = dict(replay_payload.get("timings") or {})
+            replay_timings["idempotent_replay"] = True
+            replay_payload["timings"] = replay_timings
+            return ChatResponse(**replay_payload)
         if idem_state == "in_flight":
             raise HTTPException(status_code=409, detail="Duplicate request_id is currently executing.")
+        if idem_state == "payload_conflict":
+            raise HTTPException(status_code=409, detail="request_id cannot be reused with modified message or session.")
+        if idem_state in ("indeterminate", "cancelled"):
+            raise HTTPException(
+                status_code=409,
+                detail=f"Prior request_id state is '{idem_state}'; submit a new request_id after verifying state.",
+            )
 
     try:
         turn = await run_turn(request, source="text")
-    except Exception:
-        if eff_req_id:
+    except Exception as exc:
+        if eff_req_id and chat_scope:
             device_trust.abort_idempotent_request(
-                request.principal_id or "desktop:loopback", "/chat", eff_req_id
+                eff_principal,
+                chat_scope,
+                eff_req_id,
+                outcome="indeterminate",
+                pre_execution=False,
+                detail=str(exc)[:120],
             )
         raise
 
     if turn.timings and turn.timings.get("error_status") == 503:
-        if eff_req_id:
+        if eff_req_id and chat_scope:
             device_trust.abort_idempotent_request(
-                request.principal_id or "desktop:loopback", "/chat", eff_req_id
+                eff_principal,
+                chat_scope,
+                eff_req_id,
+                outcome="failed",
+                pre_execution=True,
+                detail="llm_unavailable",
             )
         return JSONResponse(
             status_code=503,
@@ -903,10 +939,10 @@ async def chat(request: ChatRequest, http_req: Request = None):
         requires_confirmation=turn.requires_confirmation,
         timestamp=turn.timestamp or datetime.now(timezone.utc).replace(tzinfo=None).isoformat(),
     )
-    if eff_req_id:
+    if eff_req_id and chat_scope:
         device_trust.complete_idempotent_request(
-            request.principal_id or "desktop:loopback",
-            "/chat",
+            eff_principal,
+            chat_scope,
             eff_req_id,
             resp_obj.model_dump() if hasattr(resp_obj, "model_dump") else resp_obj.dict(),
         )

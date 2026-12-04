@@ -22,7 +22,7 @@ try:
 except ImportError:
     config = None
 
-from app.core.network_security import _is_loopback_connection, _is_origin_allowed
+from app.core.network_security import _is_loopback_connection, _is_origin_allowed, extract_proxy_context
 from app.ws.manager import manager
 from app.ai.responses import say
 
@@ -53,8 +53,8 @@ async def websocket_conversation(websocket: WebSocket):
         return
 
     client_host = getattr(websocket.client, "host", "") if websocket.client else ""
-    forwarded = websocket.headers.get("x-forwarded-for", "")
-    is_loopback = _is_loopback_connection(client_host, forwarded)
+    proxy_ctx = extract_proxy_context(client_host, websocket.headers)
+    is_loopback = proxy_ctx["is_direct_loopback"]
     always_require = os.getenv("JARVIS_REQUIRE_AUTH_ALWAYS", "false").lower() in ("true", "1", "yes")
     requires_auth = always_require or (not is_loopback)
 
@@ -177,8 +177,32 @@ async def websocket_conversation(websocket: WebSocket):
         sess = data.get("session_id", target_session)
         req_id = data.get("request_id") or data.get("idempotency_key")
         if content.strip():
+            ws_dev_id = device_trust.extract_device_id_from_principal(principal_id)
+            if not manager.is_session_authorized(sess, principal_id):
+                await manager.send_personal(websocket, {
+                    "type": "error",
+                    "code": "UNAUTHORIZED_SESSION",
+                    "message": f"Unauthorized access to session '{sess}'.",
+                })
+                return
+            text_scope = None
             if req_id:
-                idem_state, cached = device_trust.begin_idempotent_request(principal_id, "/ws/text", str(req_id))
+                text_scope = device_trust.build_idempotency_scope_key(
+                    "chat:turn", device_id=ws_dev_id, session_id=sess
+                )
+                text_hash = device_trust.compute_idempotency_payload_hash(
+                    "chat:turn", {"message": content}, session_id=sess
+                )
+                idem_state, cached = device_trust.begin_idempotent_request(
+                    principal_id,
+                    text_scope,
+                    str(req_id),
+                    payload_hash=text_hash,
+                    device_id=ws_dev_id,
+                    session_id=sess,
+                    logical_operation="chat:turn",
+                    is_mutating=True,
+                )
                 if idem_state == "completed" and cached is not None:
                     await manager.send_personal(websocket, {
                         "type": "message",
@@ -190,11 +214,17 @@ async def websocket_conversation(websocket: WebSocket):
                         "timestamp": datetime.now(timezone.utc).replace(tzinfo=None).isoformat(),
                     })
                     return
-                if idem_state == "in_flight":
+                if idem_state in ("in_flight", "payload_conflict", "indeterminate", "cancelled"):
+                    code_map = {
+                        "in_flight": "DUPLICATE_IN_FLIGHT",
+                        "payload_conflict": "IDEMPOTENCY_CONFLICT",
+                        "indeterminate": "IDEMPOTENCY_INDETERMINATE",
+                        "cancelled": "IDEMPOTENCY_CANCELLED",
+                    }
                     await manager.send_personal(websocket, {
                         "type": "error",
-                        "code": "DUPLICATE_IN_FLIGHT",
-                        "message": "Duplicate request_id is already running.",
+                        "code": code_map.get(idem_state, "IDEMPOTENCY_CONFLICT"),
+                        "message": f"Request '{req_id}' rejected ({idem_state}).",
                         "request_id": req_id,
                     })
                     return
@@ -208,20 +238,24 @@ async def websocket_conversation(websocket: WebSocket):
                     skip_user_save=False,
                 )
                 res = await run_turn(chat_req, source="text")
-                if req_id:
+                if req_id and text_scope:
                     device_trust.complete_idempotent_request(
                         principal_id,
-                        "/ws/text",
+                        text_scope,
                         str(req_id),
                         {"response": res.response, "session_id": res.session_id, "trace_id": res.trace_id},
                     )
             except asyncio.CancelledError:
-                if req_id:
-                    device_trust.abort_idempotent_request(principal_id, "/ws/text", str(req_id))
+                if req_id and text_scope:
+                    device_trust.abort_idempotent_request(
+                        principal_id, text_scope, str(req_id), outcome="cancelled", pre_execution=False, detail="ws_text_cancelled"
+                    )
                 logger.info("[WS-TEXT] Text turn task was cancelled.")
             except Exception as e:
-                if req_id:
-                    device_trust.abort_idempotent_request(principal_id, "/ws/text", str(req_id))
+                if req_id and text_scope:
+                    device_trust.abort_idempotent_request(
+                        principal_id, text_scope, str(req_id), outcome="indeterminate", pre_execution=False, detail=str(e)[:120]
+                    )
                 reply = say("err_circuits_busy")
                 log_event("error", f"Ollama WS error: {str(e)}")
                 save_message(sess, "assistant", reply)
@@ -243,8 +277,33 @@ async def websocket_conversation(websocket: WebSocket):
         if not message.strip():
             return
 
+        ws_dev_id = device_trust.extract_device_id_from_principal(principal_id)
+        if not manager.is_session_authorized(sess, principal_id):
+            await manager.send_personal(websocket, {
+                "type": "error",
+                "code": "UNAUTHORIZED_SESSION",
+                "message": f"Unauthorized access to session '{sess}'.",
+            })
+            return
+
+        stream_scope = None
         if req_id:
-            idem_state, cached = device_trust.begin_idempotent_request(principal_id, "/ws/chat_text", str(req_id))
+            stream_scope = device_trust.build_idempotency_scope_key(
+                "chat:turn", device_id=ws_dev_id, session_id=sess
+            )
+            stream_hash = device_trust.compute_idempotency_payload_hash(
+                "chat:turn", {"message": message}, session_id=sess
+            )
+            idem_state, cached = device_trust.begin_idempotent_request(
+                principal_id,
+                stream_scope,
+                str(req_id),
+                payload_hash=stream_hash,
+                device_id=ws_dev_id,
+                session_id=sess,
+                logical_operation="chat:turn",
+                is_mutating=True,
+            )
             if idem_state == "completed" and cached is not None:
                 await manager.send_personal(websocket, {
                     "type": "chat_stream_end",
@@ -255,11 +314,17 @@ async def websocket_conversation(websocket: WebSocket):
                     "idempotent_replay": True,
                 })
                 return
-            if idem_state == "in_flight":
+            if idem_state in ("in_flight", "payload_conflict", "indeterminate", "cancelled"):
+                code_map = {
+                    "in_flight": "DUPLICATE_IN_FLIGHT",
+                    "payload_conflict": "IDEMPOTENCY_CONFLICT",
+                    "indeterminate": "IDEMPOTENCY_INDETERMINATE",
+                    "cancelled": "IDEMPOTENCY_CANCELLED",
+                }
                 await manager.send_personal(websocket, {
                     "type": "error",
-                    "code": "DUPLICATE_IN_FLIGHT",
-                    "message": "Duplicate request_id is already running.",
+                    "code": code_map.get(idem_state, "IDEMPOTENCY_CONFLICT"),
+                    "message": f"Request '{req_id}' rejected ({idem_state}).",
                     "request_id": req_id,
                 })
                 return
@@ -311,6 +376,10 @@ async def websocket_conversation(websocket: WebSocket):
             )
 
             if turn.cancel_event.is_set():
+                if req_id and stream_scope:
+                    device_trust.abort_idempotent_request(
+                        principal_id, stream_scope, str(req_id), outcome="cancelled", pre_execution=False, detail="ws_stream_cancelled"
+                    )
                 partial = "".join(partial_tokens).strip()
                 await manager.send_personal(websocket, {
                     "type": "chat_stream_cancelled",
@@ -345,15 +414,19 @@ async def websocket_conversation(websocket: WebSocket):
                 "trace_id": trace_id,
                 "timings": timings,
             })
-            if req_id:
+            if req_id and stream_scope:
                 device_trust.complete_idempotent_request(
                     principal_id,
-                    "/ws/chat_text",
+                    stream_scope,
                     str(req_id),
                     {"response": full_response, "session_id": sess, "trace_id": trace_id},
                 )
 
         except asyncio.TimeoutError:
+            if req_id and stream_scope:
+                device_trust.abort_idempotent_request(
+                    principal_id, stream_scope, str(req_id), outcome="indeterminate", pre_execution=False, detail="ws_timeout"
+                )
             logger.error(f"[WS-CHAT-STREAM] Turn timed out after {turn_timeout}s.")
             err_reply = "The request timed out after 90 seconds. Please try again."
             is_partial = bool(partial_tokens)
@@ -377,6 +450,10 @@ async def websocket_conversation(websocket: WebSocket):
                 "timings": {"error": "CHAT_TIMEOUT", "interrupted": is_partial, "total_turnaround_ms": round((time.perf_counter() - t_start) * 1000, 2)},
             })
         except asyncio.CancelledError:
+            if req_id and stream_scope:
+                device_trust.abort_idempotent_request(
+                    principal_id, stream_scope, str(req_id), outcome="cancelled", pre_execution=False, detail="ws_cancelled"
+                )
             partial = "".join(partial_tokens).strip()
             await manager.send_personal(websocket, {
                 "type": "chat_stream_cancelled",
@@ -384,6 +461,10 @@ async def websocket_conversation(websocket: WebSocket):
                 "session_id": sess,
             })
         except Exception as e:
+            if req_id and stream_scope:
+                device_trust.abort_idempotent_request(
+                    principal_id, stream_scope, str(req_id), outcome="indeterminate", pre_execution=False, detail=str(e)[:120]
+                )
             logger.error(f"[WS-CHAT-STREAM] Error: {e}")
             reply = say("err_generic", error=str(e)[:100])
             is_partial = bool(partial_tokens)
@@ -436,6 +517,14 @@ async def websocket_conversation(websocket: WebSocket):
         target_user = turn_data.get("user_id") or "default_user"
         first_token_time: Optional[float] = None
         first_audio_time: Optional[float] = None
+
+        if not manager.bind_session(websocket, target_session, principal_id=principal_id):
+            await manager.send_personal(websocket, {
+                "type": "error",
+                "code": "UNAUTHORIZED_SESSION",
+                "message": f"Unauthorized voice access to session '{target_session}'.",
+            })
+            return
 
         try:
             if audio_bytes is None:
@@ -500,7 +589,8 @@ async def websocket_conversation(websocket: WebSocket):
                         "detail": err_detail,
                         "code": err_code,
                         "utterance_id": u_id,
-                    })
+                        "session_id": target_session,
+                    }, session_id=target_session)
                     await manager.broadcast({
                         "type": "voice_state",
                         "state": "idle",
@@ -566,7 +656,8 @@ async def websocket_conversation(websocket: WebSocket):
                     "text": "(no speech detected)",
                     "final": True,
                     "utterance_id": u_id,
-                })
+                    "session_id": target_session,
+                }, session_id=target_session)
                 await manager.broadcast({
                     "type": "voice_state",
                     "state": "listening",
@@ -623,7 +714,8 @@ async def websocket_conversation(websocket: WebSocket):
                     "text": "(unclear audio)",
                     "final": True,
                     "utterance_id": u_id,
-                })
+                    "session_id": target_session,
+                }, session_id=target_session)
                 synth_chunks = await v_svc.synthesize(clarification, utterance_id=u_id)
                 total_chunks = len(synth_chunks)
                 for idx, (sentence, wav_bytes) in enumerate(synth_chunks):
@@ -662,7 +754,8 @@ async def websocket_conversation(websocket: WebSocket):
                     "text": clean_voice_text,
                     "final": False,
                     "utterance_id": u_id,
-                })
+                    "session_id": target_session,
+                }, session_id=target_session)
                 await manager.broadcast({
                     "type": "voice_state",
                     "state": "listening",
@@ -698,7 +791,8 @@ async def websocket_conversation(websocket: WebSocket):
                 "provider": stt_prov,
                 "cloud_call": (stt_prov == "groq"),
                 "utterance_id": u_id,
-            })
+                "session_id": target_session,
+            }, session_id=target_session)
 
             # Check for instant interruption / stop phrase
             if is_stop_phrase(clean_voice_text):

@@ -109,6 +109,9 @@ android_companion/android/captures/
 *.aab
 *.keystore
 *.jks
+key.properties
+android_companion/android/key.properties
+!*.properties.example
 
 # --- Local Voice Server Binaries ----------------------------
 livekit-server

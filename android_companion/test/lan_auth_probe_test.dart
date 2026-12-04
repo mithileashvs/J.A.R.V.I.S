@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:convert';
 import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -10,7 +9,6 @@ import 'package:jarvis_companion/services/backend_client.dart';
 void main() {
   group('Task 1A: Android LAN Authentication Probe Security Tests', () {
     const testToken = 'super_secret_jarvis_token_2026';
-    const lanUrl = 'http://192.168.1.100:8000';
     const remoteUrl = 'https://jarvis.example.com';
 
     // Helper to compute HMAC proof expected by client
@@ -23,7 +21,7 @@ void main() {
       final List<http.Request> interceptedRequests = [];
 
       final mockClient = MockClient((request) async {
-        interceptedRequests.add(request as http.Request);
+        interceptedRequests.add(request);
         if (request.url.path == '/status') {
           // Fake rogue server returns 200 on /status
           return http.Response(json.encode({'backend': 'online'}), 200);
@@ -66,7 +64,7 @@ void main() {
       final List<http.Request> interceptedRequests = [];
 
       final mockClient = MockClient((request) async {
-        interceptedRequests.add(request as http.Request);
+        interceptedRequests.add(request);
         if (request.url.path == '/status') {
           return http.Response(json.encode({'backend': 'online'}), 200);
         }
@@ -163,7 +161,7 @@ void main() {
 
       final mockClient = MockClient((request) async {
         if (request.url.path == '/status') {
-          discoveryRequests.add(request as http.Request);
+          discoveryRequests.add(request);
           return http.Response(
             json.encode({'backend': 'online', 'agent': 'online'}),
             200,
@@ -171,7 +169,7 @@ void main() {
           );
         }
         if (request.url.path == '/api/auth/challenge') {
-          discoveryRequests.add(request as http.Request);
+          discoveryRequests.add(request);
           final body = json.decode(request.body) as Map<String, dynamic>;
           final nonce = body['nonce'] as String;
           return http.Response(
@@ -229,7 +227,7 @@ void main() {
       final List<http.Request> allRequests = [];
 
       final mockClient = MockClient((request) async {
-        allRequests.add(request as http.Request);
+        allRequests.add(request);
         // LAN status fails or returns fake response
         if (request.url.toString().contains('192.168.1.100')) {
           if (request.url.path == '/status') {

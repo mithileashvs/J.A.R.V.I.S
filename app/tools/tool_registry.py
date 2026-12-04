@@ -362,6 +362,17 @@ class ToolRegistry:
         if act_id:
             action_lifecycle.transition(act_id, ActionState.EXECUTING, detail=f"Executing {name}...")
 
+        # Dispatch-boundary revocation check immediately prior to invoking tool handler (Task D)
+        if principal_id:
+            from app.core import device_trust
+            disp_dev_id = device_trust.extract_device_id_from_principal(principal_id)
+            if disp_dev_id and device_trust.is_device_revoked(disp_dev_id):
+                msg = f"Device credential '{disp_dev_id}' revoked before tool dispatch."
+                logger.warning(f"[tools] Blocked '{name}' at dispatch boundary: {msg}")
+                if act_id:
+                    action_lifecycle.transition(act_id, ActionState.CANCELLED, detail=msg, error=msg)
+                return {"status": "unauthorized", "message": msg, "action_id": act_id}
+
         try:
             if spec.takes_context:
                 # tools.py's functions all take a leading `context:

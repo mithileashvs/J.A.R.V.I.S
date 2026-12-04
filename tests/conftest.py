@@ -51,10 +51,14 @@ def isolate_shared_db(tmp_path, monkeypatch):
     db_path = str(tmp_path / "conftest_isolated.db")
     monkeypatch.setenv("JARVIS_DB_PATH", db_path)
 
+    import config
     import memory
     import project_memory
+    monkeypatch.setattr(config, "DB_PATH", db_path, raising=False)
     monkeypatch.setattr(memory, "DB_PATH", db_path, raising=False)
     monkeypatch.setattr(project_memory, "DB_PATH", db_path, raising=False)
+    if "app.config" in sys.modules:
+        monkeypatch.setattr(sys.modules["app.config"], "DB_PATH", db_path, raising=False)
     if "app.memory.memory" in sys.modules:
         monkeypatch.setattr(sys.modules["app.memory.memory"], "DB_PATH", db_path, raising=False)
     if "app.memory.project_memory" in sys.modules:

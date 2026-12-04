@@ -38,36 +38,38 @@ def init_tasks_db() -> None:
     """Initializes the tasks SQLite table using the shared connection."""
     import memory
     conn = memory.get_connection()
-    cursor = conn.cursor()
-    cursor.execute("""
-        CREATE TABLE IF NOT EXISTS tasks (
-            id          TEXT PRIMARY KEY,
-            title       TEXT NOT NULL,
-            description TEXT DEFAULT '',
-            priority    TEXT NOT NULL DEFAULT 'medium',
-            status      TEXT NOT NULL DEFAULT 'pending',
-            progress    INTEGER NOT NULL DEFAULT 0,
-            due_date    TEXT,
-            category    TEXT DEFAULT 'general',
-            created_at  TEXT NOT NULL,
-            updated_at  TEXT NOT NULL
-        )
-    """)
-    cursor.execute("CREATE INDEX IF NOT EXISTS idx_tasks_status ON tasks(status)")
-    cursor.execute("CREATE INDEX IF NOT EXISTS idx_tasks_created ON tasks(created_at)")
+    try:
+        cursor = conn.cursor()
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS tasks (
+                id          TEXT PRIMARY KEY,
+                title       TEXT NOT NULL,
+                description TEXT DEFAULT '',
+                priority    TEXT NOT NULL DEFAULT 'medium',
+                status      TEXT NOT NULL DEFAULT 'pending',
+                progress    INTEGER NOT NULL DEFAULT 0,
+                due_date    TEXT,
+                category    TEXT DEFAULT 'general',
+                created_at  TEXT NOT NULL,
+                updated_at  TEXT NOT NULL
+            )
+        """)
+        cursor.execute("CREATE INDEX IF NOT EXISTS idx_tasks_status ON tasks(status)")
+        cursor.execute("CREATE INDEX IF NOT EXISTS idx_tasks_created ON tasks(created_at)")
 
-    # Safely migrate schema for cross-device sync (Phase 4 Task 3)
-    cursor.execute("PRAGMA table_info(tasks)")
-    task_cols = [r[1] for r in cursor.fetchall()]
-    if "deleted_at" not in task_cols:
-        cursor.execute("ALTER TABLE tasks ADD COLUMN deleted_at TEXT")
-    if "version" not in task_cols:
-        cursor.execute("ALTER TABLE tasks ADD COLUMN version INTEGER DEFAULT 1")
-    if "origin_device" not in task_cols:
-        cursor.execute("ALTER TABLE tasks ADD COLUMN origin_device TEXT DEFAULT 'laptop'")
+        # Safely migrate schema for cross-device sync (Phase 4 Task 3)
+        cursor.execute("PRAGMA table_info(tasks)")
+        task_cols = [r[1] for r in cursor.fetchall()]
+        if "deleted_at" not in task_cols:
+            cursor.execute("ALTER TABLE tasks ADD COLUMN deleted_at TEXT")
+        if "version" not in task_cols:
+            cursor.execute("ALTER TABLE tasks ADD COLUMN version INTEGER DEFAULT 1")
+        if "origin_device" not in task_cols:
+            cursor.execute("ALTER TABLE tasks ADD COLUMN origin_device TEXT DEFAULT 'laptop'")
 
-    conn.commit()
-    conn.close()
+        conn.commit()
+    finally:
+        conn.close()
 
 
 def create_task(
@@ -107,27 +109,29 @@ def create_task(
     )
 
     conn = memory.get_connection()
-    cursor = conn.cursor()
-    cursor.execute(
-        """
-        INSERT INTO tasks (id, title, description, priority, status, progress, due_date, category, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        """,
-        (
-            task.id,
-            task.title,
-            task.description,
-            task.priority,
-            task.status,
-            task.progress,
-            task.due_date,
-            task.category,
-            task.created_at,
-            task.updated_at,
-        ),
-    )
-    conn.commit()
-    conn.close()
+    try:
+        cursor = conn.cursor()
+        cursor.execute(
+            """
+            INSERT INTO tasks (id, title, description, priority, status, progress, due_date, category, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                task.id,
+                task.title,
+                task.description,
+                task.priority,
+                task.status,
+                task.progress,
+                task.due_date,
+                task.category,
+                task.created_at,
+                task.updated_at,
+            ),
+        )
+        conn.commit()
+    finally:
+        conn.close()
     logger.info(f"[tasks] Created task '{task.id}': {task.title}")
     return task
 
@@ -137,33 +141,35 @@ def list_tasks(status: Optional[str] = None, limit: int = 50) -> List[Task]:
     init_tasks_db()
     import memory
     conn = memory.get_connection()
-    cursor = conn.cursor()
+    try:
+        cursor = conn.cursor()
 
-    if status and status.lower() in VALID_STATUSES:
-        cursor.execute(
-            """
-            SELECT id, title, description, priority, status, progress, due_date, category, created_at, updated_at
-            FROM tasks
-            WHERE status = ? AND (deleted_at IS NULL)
-            ORDER BY created_at DESC
-            LIMIT ?
-            """,
-            (status.lower(), limit),
-        )
-    else:
-        cursor.execute(
-            """
-            SELECT id, title, description, priority, status, progress, due_date, category, created_at, updated_at
-            FROM tasks
-            WHERE (deleted_at IS NULL)
-            ORDER BY created_at DESC
-            LIMIT ?
-            """,
-            (limit,),
-        )
+        if status and status.lower() in VALID_STATUSES:
+            cursor.execute(
+                """
+                SELECT id, title, description, priority, status, progress, due_date, category, created_at, updated_at
+                FROM tasks
+                WHERE status = ? AND (deleted_at IS NULL)
+                ORDER BY created_at DESC
+                LIMIT ?
+                """,
+                (status.lower(), limit),
+            )
+        else:
+            cursor.execute(
+                """
+                SELECT id, title, description, priority, status, progress, due_date, category, created_at, updated_at
+                FROM tasks
+                WHERE (deleted_at IS NULL)
+                ORDER BY created_at DESC
+                LIMIT ?
+                """,
+                (limit,),
+            )
 
-    rows = cursor.fetchall()
-    conn.close()
+        rows = cursor.fetchall()
+    finally:
+        conn.close()
 
     tasks = []
     for r in rows:
@@ -189,27 +195,29 @@ def get_task(task_id: str, include_deleted: bool = False) -> Optional[Task]:
     init_tasks_db()
     import memory
     conn = memory.get_connection()
-    cursor = conn.cursor()
-    if include_deleted:
-        cursor.execute(
-            """
-            SELECT id, title, description, priority, status, progress, due_date, category, created_at, updated_at
-            FROM tasks
-            WHERE id = ?
-            """,
-            (task_id,),
-        )
-    else:
-        cursor.execute(
-            """
-            SELECT id, title, description, priority, status, progress, due_date, category, created_at, updated_at
-            FROM tasks
-            WHERE id = ? AND (deleted_at IS NULL)
-            """,
-            (task_id,),
-        )
-    row = cursor.fetchone()
-    conn.close()
+    try:
+        cursor = conn.cursor()
+        if include_deleted:
+            cursor.execute(
+                """
+                SELECT id, title, description, priority, status, progress, due_date, category, created_at, updated_at
+                FROM tasks
+                WHERE id = ?
+                """,
+                (task_id,),
+            )
+        else:
+            cursor.execute(
+                """
+                SELECT id, title, description, priority, status, progress, due_date, category, created_at, updated_at
+                FROM tasks
+                WHERE id = ? AND (deleted_at IS NULL)
+                """,
+                (task_id,),
+            )
+        row = cursor.fetchone()
+    finally:
+        conn.close()
     if not row:
         return None
     return Task(
@@ -259,17 +267,19 @@ def update_task(
 
     import memory
     conn = memory.get_connection()
-    cursor = conn.cursor()
-    cursor.execute(
-        """
-        UPDATE tasks
-        SET title = ?, description = ?, priority = ?, status = ?, progress = ?, due_date = ?, category = ?, updated_at = ?
-        WHERE id = ?
-        """,
-        (new_title, new_desc, new_prio, new_status, new_prog, new_due, new_cat, now, task_id),
-    )
-    conn.commit()
-    conn.close()
+    try:
+        cursor = conn.cursor()
+        cursor.execute(
+            """
+            UPDATE tasks
+            SET title = ?, description = ?, priority = ?, status = ?, progress = ?, due_date = ?, category = ?, updated_at = ?
+            WHERE id = ?
+            """,
+            (new_title, new_desc, new_prio, new_status, new_prog, new_due, new_cat, now, task_id),
+        )
+        conn.commit()
+    finally:
+        conn.close()
 
     return get_task(task_id)
 
@@ -279,17 +289,19 @@ def delete_task(task_id: str) -> bool:
     init_tasks_db()
     import memory
     conn = memory.get_connection()
-    cursor = conn.cursor()
-    now = datetime.now(timezone.utc).isoformat()
-    cursor.execute("""
-        UPDATE tasks
-        SET deleted_at = ?, updated_at = ?, version = COALESCE(version, 1) + 1
-        WHERE id = ? AND deleted_at IS NULL
-    """, (now, now, task_id))
-    deleted = cursor.rowcount > 0
-    conn.commit()
-    conn.close()
-    return deleted
+    try:
+        cursor = conn.cursor()
+        now = datetime.now(timezone.utc).isoformat()
+        cursor.execute("""
+            UPDATE tasks
+            SET deleted_at = ?, updated_at = ?, version = COALESCE(version, 1) + 1
+            WHERE id = ? AND deleted_at IS NULL
+        """, (now, now, task_id))
+        deleted = cursor.rowcount > 0
+        conn.commit()
+        return deleted
+    finally:
+        conn.close()
 
 
 def parse_task_command(message: str) -> Optional[Dict[str, Any]]:

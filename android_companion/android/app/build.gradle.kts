@@ -1,8 +1,33 @@
+import java.util.Properties
+import java.io.FileInputStream
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
 }
+
+val keystorePropertiesFile = rootProject.file("key.properties")
+val keystoreProperties = Properties()
+if (keystorePropertiesFile.exists()) {
+    keystoreProperties.load(FileInputStream(keystorePropertiesFile))
+}
+
+fun releaseConfigValue(propKey: String, envKey: String): String? {
+    val fromProp = keystoreProperties.getProperty(propKey)?.trim()
+    if (!fromProp.isNullOrEmpty()) return fromProp
+    val fromEnv = System.getenv(envKey)?.trim()
+    return if (!fromEnv.isNullOrEmpty()) fromEnv else null
+}
+
+val releaseStoreFilePath = releaseConfigValue("storeFile", "JARVIS_KEYSTORE_PATH")
+val releaseStorePassword = releaseConfigValue("storePassword", "JARVIS_KEYSTORE_PASSWORD")
+val releaseKeyAlias = releaseConfigValue("keyAlias", "JARVIS_KEY_ALIAS")
+val releaseKeyPassword = releaseConfigValue("keyPassword", "JARVIS_KEY_PASSWORD")
+val hasReleaseSigning = !releaseStoreFilePath.isNullOrEmpty() &&
+    !releaseStorePassword.isNullOrEmpty() &&
+    !releaseKeyAlias.isNullOrEmpty() &&
+    !releaseKeyPassword.isNullOrEmpty()
 
 android {
     namespace = "com.jarvis.companion.jarvis_companion"
@@ -29,11 +54,35 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                val resolvedStore = rootProject.file(releaseStoreFilePath!!)
+                if (!resolvedStore.exists()) {
+                    throw GradleException("Release keystore file does not exist: ${resolvedStore.absolutePath}")
+                }
+                storeFile = resolvedStore
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            // Fail closed if release build is requested without real external keystore configuration.
+            // Never fall back to signingConfigs.debug for release builds.
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            } else if (gradle.startParameter.taskNames.any { it.contains("Release", ignoreCase = true) } &&
+                System.getenv("JARVIS_ALLOW_UNSIGNED_RELEASE")?.lowercase() != "true"
+            ) {
+                throw GradleException(
+                    "Release signing configuration missing. Provide untracked android/key.properties " +
+                    "(see key.properties.example) or JARVIS_KEYSTORE_* env vars before building release artifacts."
+                )
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

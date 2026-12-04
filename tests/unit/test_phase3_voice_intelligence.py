@@ -81,7 +81,7 @@ class TestScenarioAShortSpeechTranscription:
             "_transcribe_local_whisper",
             new=AsyncMock(return_value=STTTranscription("Status.", duration_s=0.8, confidence=0.98, provider="local_whisper")),
         ):
-            fake_audio = b"RIFF" + b"\x00" * 200
+            fake_audio = b"RIFF\x00\x01\x00\x00WAVEfmt " + b"\x00" * 200
             res = await svc.transcribe(fake_audio, format_hint="wav", prefer_local=True)
             assert isinstance(res, STTTranscription)
             assert "Status" in str(res)
@@ -109,7 +109,7 @@ class TestScenarioBLongSpeechTranscription:
             "_transcribe_local_whisper",
             new=AsyncMock(return_value=STTTranscription(long_transcript, duration_s=4.2, confidence=0.96, provider="local_whisper")),
         ):
-            fake_audio = b"RIFF" + b"\x00" * 400
+            fake_audio = b"RIFF\x00\x02\x00\x00WAVEfmt " + b"\x00" * 400
             res = await svc.transcribe(fake_audio, format_hint="wav", prefer_local=True)
             assert len(str(res).split()) > 15
             assert "LiveScreen" in str(res)
@@ -458,12 +458,19 @@ class TestScenarioPVoiceTextPipelineParity:
 class TestScenarioQSTTFailureHandling:
     @pytest.mark.asyncio
     async def test_scenario_q_stt_failure_handling(self):
+        from app.voice.local_voice_service import AudioValidationError
         svc = LocalVoiceService.get_instance()
         await svc.initialize()
 
-        res = await svc.transcribe(b"too_short", format_hint="wav")
-        assert isinstance(res, STTTranscription)
-        assert str(res) == ""
+        # Short/invalid payloads fail closed with explicit AudioValidationError (Phase 6/7 contract)
+        with pytest.raises(AudioValidationError):
+            await svc.transcribe(b"too_short", format_hint="wav")
+
+        # Valid WAV header whose local transcription yields silence degrades gracefully
+        with patch.object(svc, "_transcribe_local_whisper", new=AsyncMock(return_value=STTTranscription("", duration_s=0.1, confidence=0.0, provider="local_whisper"))):
+            res = await svc.transcribe(b"RIFF\x00\x01\x00\x00WAVEfmt " + b"\x00" * 200, format_hint="wav", prefer_local=True)
+            assert isinstance(res, STTTranscription)
+            assert str(res) == ""
 
 
 # ─────────────────────────────────────────────────────────────────────────────

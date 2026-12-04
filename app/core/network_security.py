@@ -198,22 +198,70 @@ def verify_token_constant_time(tok: Optional[str], key: Optional[str]) -> bool:
     return hmac.compare_digest(tok.encode("utf-8"), key.encode("utf-8"))
 
 
-def _extract_client_network_info(request: Request) -> Tuple[str, str, bool]:
-    """Extract (client_host, forwarded, is_loopback) safely from an HTTP request."""
-    client_host = getattr(request.client, "host", "") if request.client else ""
+def _is_reverse_proxy_deployment() -> bool:
+    """True when operator explicitly runs J.A.R.V.I.S behind a local reverse proxy."""
+    return (
+        os.getenv("JARVIS_BEHIND_REVERSE_PROXY", "").lower() in ("true", "1", "yes")
+        or bool(os.getenv("JARVIS_TRUSTED_PROXIES", "").strip())
+    )
+
+
+def _has_desktop_admin_capability(headers: Any) -> bool:
+    """
+    When deployed behind a reverse proxy, an operator may optionally set JARVIS_DESKTOP_ADMIN_TOKEN
+    and supply X-Jarvis-Desktop-Token so direct unproxied desktop actions remain explicitly authenticated.
+    """
+    expected = os.getenv("JARVIS_DESKTOP_ADMIN_TOKEN", "").strip()
+    if not expected or headers is None:
+        return False
+    supplied = (headers.get("x-jarvis-desktop-token") or "").strip()
+    return verify_token_constant_time(supplied, expected)
+
+
+def extract_proxy_context(client_host: Optional[str], headers: Any) -> Dict[str, Any]:
+    """
+    Uniformly inspect TCP peer and forwarding headers across HTTP and WebSocket connections.
+    Prevents proxied traffic arriving over 127.0.0.1 from inheriting desktop:loopback privilege.
+    """
+    hdrs = headers or {}
     forwarded = (
-        request.headers.get("x-forwarded-for")
-        or request.headers.get("x-real-ip")
-        or request.headers.get("cf-connecting-ip")
+        hdrs.get("x-forwarded-for")
+        or hdrs.get("x-real-ip")
+        or hdrs.get("cf-connecting-ip")
         or ""
     )
     if not forwarded:
-        forwarded_hdr = request.headers.get("forwarded", "")
+        forwarded_hdr = hdrs.get("forwarded", "")
         if forwarded_hdr:
             m = re.search(r'for="?([^";,\s]+)', forwarded_hdr, re.IGNORECASE)
             if m:
                 forwarded = m.group(1)
-    return client_host, forwarded, _is_loopback_connection(client_host, forwarded)
+
+    has_proxy_headers = bool(
+        forwarded
+        or hdrs.get("forwarded")
+        or hdrs.get("via")
+        or hdrs.get("x-forwarded-host")
+        or hdrs.get("x-forwarded-proto")
+    )
+    behind_proxy = _is_reverse_proxy_deployment()
+    raw_loopback = _is_loopback_connection(client_host, forwarded)
+    is_direct_loopback = bool(raw_loopback and not has_proxy_headers and (not behind_proxy or _has_desktop_admin_capability(hdrs)))
+    return {
+        "client_host": client_host or "",
+        "forwarded_for": forwarded,
+        "has_proxy_headers": has_proxy_headers,
+        "behind_reverse_proxy": behind_proxy,
+        "raw_loopback": raw_loopback,
+        "is_direct_loopback": is_direct_loopback,
+    }
+
+
+def _extract_client_network_info(request: Request) -> Tuple[str, str, bool]:
+    """Extract (client_host, forwarded, is_direct_loopback) safely from an HTTP request."""
+    client_host = getattr(request.client, "host", "") if request.client else ""
+    ctx = extract_proxy_context(client_host, request.headers)
+    return ctx["client_host"], ctx["forwarded_for"], ctx["is_direct_loopback"]
 
 
 def resolve_request_principal(request: Request) -> Dict[str, Any]:

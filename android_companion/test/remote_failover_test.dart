@@ -94,7 +94,6 @@ void main() {
     });
 
     test('probeConnectionWithFailover invokes onReconnected callback when transitioning from offline', () async {
-      var callCount = 0;
       var failLan = true;
       final mockClient = MockClient((request) async {
         if (failLan) {

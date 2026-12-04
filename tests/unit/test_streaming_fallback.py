@@ -9,7 +9,7 @@ from app.ai.llm_orchestrator import stream_llm_tokens
 
 
 def test_mid_stream_failure_resumes_without_duplicate():
-    """When a stream fails after yielding partial tokens, fallback resumes seamlessly without duplicating."""
+    """JAR-035: When a stream fails after yielding partial tokens, terminate cleanly without invoking fallback or duplicating."""
     def crashing_stream(*args, **kwargs):
         yield MagicMock(message=MagicMock(content="First partial token. "))
         raise RuntimeError("Mid-stream connection error")
@@ -17,11 +17,11 @@ def test_mid_stream_failure_resumes_without_duplicate():
     fallback_response = "First partial token. Second part from fallback."
 
     with patch("ollama.chat", side_effect=crashing_stream):
-        with patch("app.ai.llm_orchestrator.call_llm_with_fallback", return_value=fallback_response):
+        with patch("app.ai.llm_orchestrator.call_llm_with_fallback", return_value=fallback_response) as mock_fb:
             emitted = list(stream_llm_tokens([{"role": "user", "content": "hi"}]))
 
-    assert emitted == ["First partial token. ", "Second part from fallback."]
-    assert "".join(emitted) == fallback_response
+    assert emitted == ["First partial token. "]
+    assert not mock_fb.called
 
 
 def test_mid_stream_failure_does_not_duplicate_divergent_response():

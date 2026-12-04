@@ -68,6 +68,13 @@ ENABLE_LAN = os.getenv("JARVIS_ENABLE_LAN", "false").lower() in ("true", "1", "y
 # strictly to 127.0.0.1.
 BACKEND_HOST = "0.0.0.0" if ENABLE_LAN else "127.0.0.1"
 
+# Production Transport & Reverse-Proxy Configuration (Batch 8.2 / Task G)
+ENABLE_TLS              = os.getenv("JARVIS_ENABLE_TLS", "false").lower() in ("true", "1", "yes")
+TLS_CERT_FILE           = os.getenv("JARVIS_TLS_CERTFILE", "").strip()
+TLS_KEY_FILE            = os.getenv("JARVIS_TLS_KEYFILE", "").strip()
+BEHIND_REVERSE_PROXY    = os.getenv("JARVIS_BEHIND_REVERSE_PROXY", "false").lower() in ("true", "1", "yes")
+REQUIRE_TLS_FOR_REMOTE  = os.getenv("JARVIS_REQUIRE_TLS_FOR_REMOTE", "false").lower() in ("true", "1", "yes")
+
 # API Token for LAN mode / authenticated endpoints.
 # Never hardcoded; read from environment or .env file.
 API_KEY = (os.getenv("JARVIS_API_KEY") or os.getenv("JARVIS_API_TOKEN") or "").strip()
@@ -122,6 +129,48 @@ ALLOW_HEAVY_FALLBACK = os.getenv("ALLOW_HEAVY_FALLBACK", "false").lower() in ("t
 # exactly like "JARVIS does not respond" (nothing is listening on
 # :8000, so the frontend's /chat calls just fail).
 # GOOGLE_API_KEY is no longer enforced.
+def get_tls_config() -> dict:
+    """
+    Resolve and strictly validate native TLS configuration at runtime.
+    Fails closed if partial, unreadable, or missing cert/key files are configured,
+    or if remote LAN exposure is required to enforce TLS without native TLS or a proxy.
+    Never silently falls back to plain HTTP when TLS was requested.
+    """
+    enable_tls = os.getenv("JARVIS_ENABLE_TLS", "true" if ENABLE_TLS else "false").lower() in ("true", "1", "yes")
+    cert_file = os.getenv("JARVIS_TLS_CERTFILE", TLS_CERT_FILE).strip()
+    key_file = os.getenv("JARVIS_TLS_KEYFILE", TLS_KEY_FILE).strip()
+    behind_proxy = os.getenv("JARVIS_BEHIND_REVERSE_PROXY", "true" if BEHIND_REVERSE_PROXY else "false").lower() in ("true", "1", "yes")
+    require_remote_tls = os.getenv("JARVIS_REQUIRE_TLS_FOR_REMOTE", "true" if REQUIRE_TLS_FOR_REMOTE else "false").lower() in ("true", "1", "yes")
+    enable_lan = os.getenv("JARVIS_ENABLE_LAN", "true" if ENABLE_LAN else "false").lower() in ("true", "1", "yes")
+
+    has_cert = bool(cert_file)
+    has_key = bool(key_file)
+    if has_cert != has_key:
+        raise ValueError("TLS configuration incomplete: both JARVIS_TLS_CERTFILE and JARVIS_TLS_KEYFILE must be specified together.")
+
+    tls_active = enable_tls or (has_cert and has_key)
+    if tls_active:
+        if not has_cert or not has_key:
+            raise ValueError("JARVIS_ENABLE_TLS is enabled but JARVIS_TLS_CERTFILE / JARVIS_TLS_KEYFILE are unset.")
+        if not os.path.isfile(cert_file):
+            raise ValueError(f"Configured JARVIS_TLS_CERTFILE does not exist: {cert_file}")
+        if not os.path.isfile(key_file):
+            raise ValueError(f"Configured JARVIS_TLS_KEYFILE does not exist: {key_file}")
+
+    if require_remote_tls and enable_lan and not tls_active and not behind_proxy:
+        raise ValueError(
+            "JARVIS_REQUIRE_TLS_FOR_REMOTE is true with JARVIS_ENABLE_LAN=true, but neither valid native TLS "
+            "(JARVIS_TLS_CERTFILE + JARVIS_TLS_KEYFILE) nor JARVIS_BEHIND_REVERSE_PROXY=true is configured."
+        )
+
+    return {
+        "enabled": tls_active,
+        "certfile": cert_file if tls_active else None,
+        "keyfile": key_file if tls_active else None,
+        "behind_reverse_proxy": behind_proxy,
+    }
+
+
 def validate():
     # LAN mode security validation: Fail-closed if LAN access is enabled
     # without a valid, sufficiently long API key.
@@ -132,6 +181,7 @@ def validate():
                 "is not set or is shorter than 16 characters. LAN access requires a strong, "
                 "secure API token. Set JARVIS_API_KEY in your environment or .env file."
             )
+    get_tls_config()
 
 
 validate()

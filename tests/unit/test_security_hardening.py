@@ -97,21 +97,29 @@ def test_gemini_provider_uses_header_auth():
 def test_launcher_no_shell_true():
     from app.launcher import free_port_if_stale
 
+    # 1. Foreign/unverified PID must NEVER be terminated
     with patch("sys.platform", "win32"), \
          patch("subprocess.check_output", return_value="  TCP    127.0.0.1:8000         0.0.0.0:0              LISTENING       99999\n") as mock_out, \
+         patch("app.core.process_guard.verify_jarvis_process", return_value=(False, "foreign process")), \
          patch("subprocess.run") as mock_run, \
          patch("os.getpid", return_value=1234):
-        free_port_if_stale(8000)
-
-        # check_output should have been called with list, not shell=True
+        assert free_port_if_stale(8000) is False
         assert mock_out.called
         assert mock_out.call_args[0][0] == ["netstat", "-ano"]
         assert "shell" not in mock_out.call_args[1] or mock_out.call_args[1]["shell"] is False
+        assert not mock_run.called
 
-        # taskkill should have been called with list, not shell=True
-        assert mock_run.called
-        assert mock_run.call_args[0][0] == ["taskkill", "/F", "/PID", "99999"]
-        assert "shell" not in mock_run.call_args[1] or mock_run.call_args[1]["shell"] is False
+    # 2. Verified J.A.R.V.I.S. PID terminates via list args with shell=False (never shell=True)
+    with patch("sys.platform", "win32"), \
+         patch("subprocess.check_output", return_value="  TCP    127.0.0.1:8000         0.0.0.0:0              LISTENING       99999\n") as mock_out, \
+         patch("app.core.process_guard.verify_jarvis_process", return_value=(True, "verified jarvis")), \
+         patch("app.core.process_guard.safe_terminate_process", return_value=True) as mock_term, \
+         patch("os.getpid", return_value=1234), \
+         patch("time.sleep"):
+        assert free_port_if_stale(8000) is True
+        assert mock_out.call_args[0][0] == ["netstat", "-ano"]
+        assert "shell" not in mock_out.call_args[1] or mock_out.call_args[1]["shell"] is False
+        mock_term.assert_called_once_with(99999)
 
 
 def test_config_key_aliases(monkeypatch):

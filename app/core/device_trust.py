@@ -21,6 +21,8 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
 logger = logging.getLogger("jarvis.device_trust")
+_SERVER_BOOT_ID = secrets.token_hex(8)
+MAX_IDEMPOTENCY_ROWS = 2000
 
 _DEVICE_ID_RE = re.compile(r"^[a-zA-Z0-9._:-]{4,64}$")
 
@@ -250,18 +252,44 @@ def init_device_trust_tables() -> None:
             )
             conn.execute(
                 """
+                CREATE TABLE IF NOT EXISTS device_trust_meta (
+                    key TEXT PRIMARY KEY,
+                    value TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                )
+                """
+            )
+            conn.execute(
+                """
                 CREATE TABLE IF NOT EXISTS request_idempotency (
                     principal_id TEXT NOT NULL,
                     endpoint TEXT NOT NULL,
                     request_id TEXT NOT NULL,
                     status TEXT NOT NULL,
                     response_json TEXT,
+                    payload_hash TEXT DEFAULT '',
+                    device_id TEXT DEFAULT '',
+                    session_id TEXT DEFAULT '',
+                    logical_operation TEXT DEFAULT '',
+                    is_mutating INTEGER NOT NULL DEFAULT 1,
+                    boot_id TEXT DEFAULT '',
                     created_at TEXT NOT NULL,
                     updated_at TEXT NOT NULL,
                     PRIMARY KEY (principal_id, endpoint, request_id)
                 )
                 """
             )
+            idem_cols = {r[1] for r in conn.execute("PRAGMA table_info(request_idempotency)").fetchall()}
+            for col_name, col_ddl in (
+                ("payload_hash", "TEXT DEFAULT ''"),
+                ("device_id", "TEXT DEFAULT ''"),
+                ("session_id", "TEXT DEFAULT ''"),
+                ("logical_operation", "TEXT DEFAULT ''"),
+                ("is_mutating", "INTEGER NOT NULL DEFAULT 1"),
+                ("boot_id", "TEXT DEFAULT ''"),
+            ):
+                if col_name not in idem_cols:
+                    conn.execute(f"ALTER TABLE request_idempotency ADD COLUMN {col_name} {col_ddl}")
             conn.commit()
             post_ident = _file_identity(db_path)
             if post_ident is not None:
@@ -1060,20 +1088,209 @@ def authorize_sessions_batch(
         conn.close()
 
 
+def compute_idempotency_payload_hash(
+    logical_operation: str,
+    payload: Any = None,
+    *,
+    session_id: Optional[str] = None,
+) -> str:
+    """Compute a deterministic SHA-256 fingerprint over canonical operation, session, and payload."""
+    normalized = {
+        "op": (logical_operation or "").strip(),
+        "session_id": (session_id or "").strip(),
+        "payload": payload if payload is not None else {},
+    }
+    encoded = json.dumps(normalized, sort_keys=True, default=str, separators=(",", ":"))
+    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+
+
+def build_idempotency_scope_key(
+    logical_operation: str,
+    *,
+    device_id: Optional[str] = None,
+    session_id: Optional[str] = None,
+) -> str:
+    """Build canonical cross-transport scope key bound to operation, device, and session."""
+    op = (logical_operation or "").strip() or "op"
+    dev = (device_id or "").strip() or "-"
+    sess = (session_id or "").strip() or "-"
+    return f"{op}|{dev}|{sess}"
+
+
+def _prune_idempotency_on_conn(
+    conn: sqlite3.Connection,
+    *,
+    max_rows: int = MAX_IDEMPOTENCY_ROWS,
+    retention_seconds: int = 86400,
+) -> int:
+    """Prune expired terminal idempotency rows without ever removing 'running' or 'indeterminate' records."""
+    cutoff = (_utcnow() - timedelta(seconds=max(3600, int(retention_seconds)))).isoformat()
+    max_evicted_ts: Optional[str] = None
+    row_ts1 = conn.execute(
+        """
+        SELECT MAX(updated_at) FROM request_idempotency
+        WHERE status IN ('completed', 'failed', 'cancelled') AND updated_at < ?
+        """,
+        (cutoff,),
+    ).fetchone()
+    if row_ts1 and row_ts1[0]:
+        max_evicted_ts = str(row_ts1[0])
+
+    cur = conn.execute(
+        """
+        DELETE FROM request_idempotency
+        WHERE status IN ('completed', 'failed', 'cancelled')
+          AND updated_at < ?
+        """,
+        (cutoff,),
+    )
+    deleted = int(cur.rowcount or 0)
+    total = conn.execute("SELECT COUNT(*) FROM request_idempotency").fetchone()[0]
+    if total > max_rows:
+        excess = int(total - max_rows)
+        row_ts2 = conn.execute(
+            """
+            SELECT MAX(updated_at) FROM (
+                SELECT updated_at FROM request_idempotency
+                WHERE status IN ('completed', 'failed', 'cancelled')
+                ORDER BY updated_at ASC
+                LIMIT ?
+            )
+            """,
+            (excess,),
+        ).fetchone()
+        if row_ts2 and row_ts2[0]:
+            cand = str(row_ts2[0])
+            if max_evicted_ts is None or cand > max_evicted_ts:
+                max_evicted_ts = cand
+        cur2 = conn.execute(
+            """
+            DELETE FROM request_idempotency
+            WHERE rowid IN (
+                SELECT rowid FROM request_idempotency
+                WHERE status IN ('completed', 'failed', 'cancelled')
+                ORDER BY updated_at ASC
+                LIMIT ?
+            )
+            """,
+            (excess,),
+        )
+        deleted += int(cur2.rowcount or 0)
+
+    if deleted > 0 and max_evicted_ts:
+        now_iso = _utc_iso()
+        conn.execute(
+            """
+            INSERT INTO device_trust_meta (key, value, updated_at)
+            VALUES ('idempotency_prune_watermark', ?, ?)
+            ON CONFLICT(key) DO UPDATE SET
+                value = CASE WHEN excluded.value > device_trust_meta.value THEN excluded.value ELSE device_trust_meta.value END,
+                updated_at = excluded.updated_at
+            """,
+            (max_evicted_ts, now_iso),
+        )
+    return deleted
+
+
+def get_idempotency_retention_status() -> Dict[str, Any]:
+    """Inspect current idempotency table size, indeterminate backlog, and LRU prune watermark."""
+    init_device_trust_tables()
+    conn = _get_connection()
+    try:
+        total = int(conn.execute("SELECT COUNT(*) FROM request_idempotency").fetchone()[0])
+        indet = int(conn.execute("SELECT COUNT(*) FROM request_idempotency WHERE status = 'indeterminate'").fetchone()[0])
+        running = int(conn.execute("SELECT COUNT(*) FROM request_idempotency WHERE status IN ('running', 'in_flight')").fetchone()[0])
+        wm_row = conn.execute("SELECT value FROM device_trust_meta WHERE key = 'idempotency_prune_watermark'").fetchone()
+        return {
+            "max_rows": MAX_IDEMPOTENCY_ROWS,
+            "total_rows": total,
+            "indeterminate_rows": indet,
+            "running_rows": running,
+            "prune_watermark": wm_row[0] if wm_row else None,
+        }
+    finally:
+        conn.close()
+
+
+def prune_idempotency_records(max_rows: int = MAX_IDEMPOTENCY_ROWS, retention_seconds: int = 86400) -> int:
+    """Bounded cleanup of terminal idempotency records."""
+    init_device_trust_tables()
+    conn = _get_connection()
+    try:
+        conn.execute("BEGIN IMMEDIATE;")
+        removed = _prune_idempotency_on_conn(conn, max_rows=max_rows, retention_seconds=retention_seconds)
+        conn.commit()
+        return removed
+    except Exception:
+        try:
+            conn.rollback()
+        except Exception:
+            pass
+        raise
+    finally:
+        conn.close()
+
+
+def recover_stale_idempotency_records(stale_seconds: int = 300) -> int:
+    """
+    On startup/recovery, mark unfinished running mutating rows from earlier boots or
+    exceeded execution timeouts as 'indeterminate' so uncertain side effects never auto-replay.
+    """
+    init_device_trust_tables()
+    now_dt = _utcnow()
+    stale_cutoff = (now_dt - timedelta(seconds=max(30, int(stale_seconds)))).isoformat()
+    conn = _get_connection()
+    try:
+        conn.execute("BEGIN IMMEDIATE;")
+        cur = conn.execute(
+            """
+            UPDATE request_idempotency
+            SET status = 'indeterminate',
+                updated_at = ?
+            WHERE status IN ('running', 'in_flight')
+              AND is_mutating = 1
+              AND ((boot_id != '' AND boot_id != ?) OR updated_at < ?)
+            """,
+            (now_dt.isoformat(), _SERVER_BOOT_ID, stale_cutoff),
+        )
+        updated = int(cur.rowcount or 0)
+        _prune_idempotency_on_conn(conn)
+        conn.commit()
+        return updated
+    except Exception:
+        try:
+            conn.rollback()
+        except Exception:
+            pass
+        raise
+    finally:
+        conn.close()
+
+
 def begin_idempotent_request(
     principal_id: str,
     endpoint: str,
     request_id: Optional[str],
     *,
     ttl_seconds: int = 3600,
+    payload_hash: Optional[str] = None,
+    device_id: Optional[str] = None,
+    session_id: Optional[str] = None,
+    logical_operation: Optional[str] = None,
+    is_mutating: bool = True,
+    stale_running_seconds: int = 300,
 ) -> Tuple[str, Optional[Dict[str, Any]]]:
     """
-    Atomically claim or inspect a durable per-(principal, endpoint, request_id) slot.
+    Atomically claim or inspect a durable per-(principal, scope, request_id) slot.
 
     Returns:
-      ("new", None)           -> caller owns execution and must call complete/abort.
-      ("in_flight", None)     -> another active request with the same ID is in progress.
-      ("completed", payload)  -> cached JSON payload from prior completed execution.
+      ("new", None)              -> caller owns execution and must call complete/abort.
+      ("in_flight", None)        -> active duplicate request currently running on live boot.
+      ("completed", payload)     -> cached JSON payload from prior completed execution.
+      ("payload_conflict", info) -> request_id reused with differing canonical payload/session.
+      ("indeterminate", info)    -> prior mutating attempt crashed/restarted mid-flight; do NOT replay.
+      ("cancelled", info)        -> prior attempt was explicitly cancelled.
+      ("failed", info)           -> prior attempt failed safely with recorded failure state.
     """
     clean_id = (request_id or "").strip()[:128]
     if not clean_id:
@@ -1081,23 +1298,68 @@ def begin_idempotent_request(
 
     init_device_trust_tables()
     eff_principal = principal_id or "desktop:loopback"
+    eff_device = (device_id or extract_device_id_from_principal(eff_principal) or "").strip()
+    eff_session = (session_id or "").strip()
+    eff_op = (logical_operation or endpoint or "").strip()
+    eff_hash = (payload_hash or "").strip()
     now = _utcnow()
     cutoff = now - timedelta(seconds=max(60, int(ttl_seconds)))
+    stale_running_cutoff = now - timedelta(seconds=max(30, int(stale_running_seconds)))
 
     conn = _get_connection()
     try:
         conn.execute("BEGIN IMMEDIATE;")
         row = conn.execute(
             """
-            SELECT status, response_json, updated_at
+            SELECT status, response_json, payload_hash, boot_id, is_mutating, updated_at
             FROM request_idempotency
             WHERE principal_id = ? AND endpoint = ? AND request_id = ?
             """,
             (eff_principal, endpoint, clean_id),
         ).fetchone()
         if row is not None:
+            stored_hash = (row["payload_hash"] or "").strip()
+            if eff_hash and stored_hash and not hmac.compare_digest(stored_hash, eff_hash):
+                conn.commit()
+                return "payload_conflict", {
+                    "reason": "request_id_reused_with_modified_payload",
+                    "status": row["status"],
+                }
+
+            status = row["status"]
             upd = _parse_iso(row["updated_at"])
-            if upd is not None and upd < cutoff:
+            row_boot = (row["boot_id"] or "").strip()
+            row_mut = bool(row["is_mutating"]) if row["is_mutating"] is not None else True
+
+            if status in ("running", "in_flight"):
+                stale_boot = bool(row_boot and row_boot != _SERVER_BOOT_ID)
+                stale_time = bool(upd is not None and upd < stale_running_cutoff)
+                if stale_boot or stale_time:
+                    if row_mut:
+                        conn.execute(
+                            """
+                            UPDATE request_idempotency
+                            SET status = 'indeterminate', updated_at = ?
+                            WHERE principal_id = ? AND endpoint = ? AND request_id = ?
+                            """,
+                            (now.isoformat(), eff_principal, endpoint, clean_id),
+                        )
+                        conn.commit()
+                        return "indeterminate", {"reason": "prior_attempt_interrupted_or_restarted"}
+                    conn.execute(
+                        "DELETE FROM request_idempotency WHERE principal_id = ? AND endpoint = ? AND request_id = ?",
+                        (eff_principal, endpoint, clean_id),
+                    )
+                else:
+                    conn.commit()
+                    return "in_flight", None
+            elif status == "indeterminate":
+                # Uncertain external side effects NEVER silently expire back into 'new' on replay;
+                # caller must inspect state and issue a fresh request_id.
+                cached_meta = json.loads(row["response_json"]) if row["response_json"] else {"reason": "prior_attempt_indeterminate"}
+                conn.commit()
+                return "indeterminate", cached_meta
+            elif upd is not None and upd < cutoff:
                 conn.execute(
                     """
                     DELETE FROM request_idempotency
@@ -1105,22 +1367,42 @@ def begin_idempotent_request(
                     """,
                     (eff_principal, endpoint, clean_id),
                 )
-            elif row["status"] == "completed" and row["response_json"]:
+            elif status == "completed" and row["response_json"]:
                 cached = json.loads(row["response_json"])
                 conn.commit()
                 return "completed", cached
-            elif row["status"] == "in_flight":
+            elif status == "cancelled":
+                cached_meta = json.loads(row["response_json"]) if row["response_json"] else {"reason": "prior_attempt_cancelled"}
                 conn.commit()
-                return "in_flight", None
+                return "cancelled", cached_meta
+            elif status == "failed":
+                cached_meta = json.loads(row["response_json"]) if row["response_json"] else {"reason": "prior_attempt_failed"}
+                conn.commit()
+                return "failed", cached_meta
 
         conn.execute(
             """
             INSERT INTO request_idempotency (
-                principal_id, endpoint, request_id, status, response_json, created_at, updated_at
-            ) VALUES (?, ?, ?, 'in_flight', NULL, ?, ?)
+                principal_id, endpoint, request_id, status, response_json,
+                payload_hash, device_id, session_id, logical_operation, is_mutating, boot_id,
+                created_at, updated_at
+            ) VALUES (?, ?, ?, 'running', NULL, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
-            (eff_principal, endpoint, clean_id, now.isoformat(), now.isoformat()),
+            (
+                eff_principal,
+                endpoint,
+                clean_id,
+                eff_hash,
+                eff_device,
+                eff_session,
+                eff_op,
+                1 if is_mutating else 0,
+                _SERVER_BOOT_ID,
+                now.isoformat(),
+                now.isoformat(),
+            ),
         )
+        _prune_idempotency_on_conn(conn)
         conn.commit()
         return "new", None
     except Exception:
@@ -1164,22 +1446,42 @@ def abort_idempotent_request(
     principal_id: str,
     endpoint: str,
     request_id: Optional[str],
+    *,
+    outcome: str = "failed",
+    pre_execution: bool = True,
+    detail: Optional[str] = None,
 ) -> None:
-    """Release an in-flight idempotency reservation if execution raised before completion."""
+    """
+    Transition an in-progress idempotency slot on abort/error/cancel.
+    - pre_execution=True & outcome='failed': deletes reservation so safe pre-dispatch retries work cleanly.
+    - outcome='cancelled' | 'indeterminate' | 'failed' (when pre_execution=False): preserves terminal/indeterminate state so uncertain mutations never silently auto-replay.
+    """
     clean_id = (request_id or "").strip()[:128]
     if not clean_id:
         return
     init_device_trust_tables()
     eff_principal = principal_id or "desktop:loopback"
+    norm_outcome = outcome if outcome in ("failed", "cancelled", "indeterminate") else "indeterminate"
     conn = _get_connection()
     try:
-        conn.execute(
-            """
-            DELETE FROM request_idempotency
-            WHERE principal_id = ? AND endpoint = ? AND request_id = ? AND status = 'in_flight'
-            """,
-            (eff_principal, endpoint, clean_id),
-        )
+        if pre_execution and norm_outcome == "failed":
+            conn.execute(
+                """
+                DELETE FROM request_idempotency
+                WHERE principal_id = ? AND endpoint = ? AND request_id = ? AND status IN ('running', 'in_flight')
+                """,
+                (eff_principal, endpoint, clean_id),
+            )
+        else:
+            payload = json.dumps({"status": norm_outcome, "reason": detail or norm_outcome})
+            conn.execute(
+                """
+                UPDATE request_idempotency
+                SET status = ?, response_json = ?, updated_at = ?
+                WHERE principal_id = ? AND endpoint = ? AND request_id = ? AND status IN ('running', 'in_flight')
+                """,
+                (norm_outcome, payload, _utc_iso(), eff_principal, endpoint, clean_id),
+            )
         conn.commit()
     finally:
         conn.close()

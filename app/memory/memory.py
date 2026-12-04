@@ -2,12 +2,25 @@ import json
 import logging
 import os
 import sqlite3
+import time
 from datetime import datetime, timezone
 from typing import Any, Optional
 from app.config import DB_PATH
 
 logger = logging.getLogger("jarvis-memory")
+_INITIAL_DB_PATH = DB_PATH
 _MEMORY_WAL_DBS: set[tuple[str, int, int]] = set()
+
+
+def get_db_path() -> str:
+    """Resolve effective database path honoring explicit monkeypatches, env overrides, and app.config."""
+    if DB_PATH != _INITIAL_DB_PATH:
+        return DB_PATH
+    env_p = os.getenv("JARVIS_DB_PATH", "").strip()
+    if env_p:
+        return env_p
+    import app.config as _cfg
+    return getattr(_cfg, "DB_PATH", DB_PATH)
 
 
 def _mem_file_identity(path: str) -> Optional[tuple[str, int, int]]:
@@ -23,8 +36,26 @@ def _mem_file_identity(path: str) -> Optional[tuple[str, int, int]]:
 
 # ── Database Setup ─────────────────────────────────────────
 def get_connection() -> sqlite3.Connection:
-    conn = sqlite3.connect(DB_PATH, check_same_thread=False, timeout=10.0)
-    ident = _mem_file_identity(DB_PATH)
+    target_path = get_db_path()
+    if target_path != ":memory:" and not target_path.startswith("file:"):
+        parent = os.path.dirname(os.path.abspath(target_path))
+        if parent:
+            os.makedirs(parent, exist_ok=True)
+    last_err: Optional[sqlite3.OperationalError] = None
+    conn: Optional[sqlite3.Connection] = None
+    for attempt in range(3):
+        try:
+            conn = sqlite3.connect(target_path, check_same_thread=False, timeout=10.0)
+            break
+        except sqlite3.OperationalError as exc:
+            last_err = exc
+            if attempt < 2 and "unable to open" in str(exc).lower():
+                time.sleep(0.025 * (attempt + 1))
+                continue
+            raise
+    if conn is None:
+        raise last_err or sqlite3.OperationalError("unable to open database file")
+    ident = _mem_file_identity(target_path)
     try:
         if ident is None or ident not in _MEMORY_WAL_DBS:
             conn.execute("PRAGMA journal_mode = WAL;")
@@ -36,6 +67,20 @@ def get_connection() -> sqlite3.Connection:
         pass
     conn.row_factory = sqlite3.Row
     return conn
+
+
+def checkpoint_wal(mode: str = "TRUNCATE") -> bool:
+    """Flush WAL frames safely back to the main SQLite database file."""
+    allowed = {"PASSIVE", "FULL", "RESTART", "TRUNCATE"}
+    safe_mode = mode.upper() if mode and mode.upper() in allowed else "TRUNCATE"
+    conn = get_connection()
+    try:
+        conn.execute(f"PRAGMA wal_checkpoint({safe_mode});")
+        return True
+    except Exception:
+        return False
+    finally:
+        conn.close()
 
 
 def init_db():

@@ -161,6 +161,7 @@ class TaskRouteProfile:
     num_ctx: int = 2048
     requires_llm: bool = True
     cloud_authorized: bool = False
+    allow_thinking: bool = False
     reason: str = ""
     metadata: dict[str, Any] = field(default_factory=dict)
 

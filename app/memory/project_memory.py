@@ -18,10 +18,40 @@ back up, one connection pattern to reason about.
 import json
 import os
 import sqlite3
+import time
 from datetime import datetime, timezone
 from typing import Optional, Union
 
 from app.config import DB_PATH
+
+_INITIAL_DB_PATH = DB_PATH
+_PM_WAL_DBS: set[tuple[str, int, int]] = set()
+
+
+def get_db_path() -> str:
+    """Resolve effective project memory DB path consistently with memory.py and env overrides."""
+    if DB_PATH != _INITIAL_DB_PATH:
+        return DB_PATH
+    env_p = os.getenv("JARVIS_DB_PATH", "").strip()
+    if env_p:
+        return env_p
+    try:
+        import app.memory.memory as _mem
+        return _mem.get_db_path()
+    except Exception:
+        import app.config as _cfg
+        return getattr(_cfg, "DB_PATH", DB_PATH)
+
+
+def _pm_file_identity(path: str) -> Optional[tuple[str, int, int]]:
+    abs_p = os.path.abspath(path)
+    try:
+        st = os.stat(abs_p)
+        if st.st_size <= 0:
+            return None
+        return (abs_p, int(st.st_dev), int(st.st_ino))
+    except OSError:
+        return None
 
 
 def normalize_project_path(path: Optional[Union[str, os.PathLike]]) -> Optional[str]:
@@ -49,9 +79,31 @@ def normalize_project_path(path: Optional[Union[str, os.PathLike]]) -> Optional[
 
 
 def get_connection() -> sqlite3.Connection:
-    conn = sqlite3.connect(DB_PATH, check_same_thread=False, timeout=10.0)
+    target_path = get_db_path()
+    if target_path != ":memory:" and not target_path.startswith("file:"):
+        parent = os.path.dirname(os.path.abspath(target_path))
+        if parent:
+            os.makedirs(parent, exist_ok=True)
+    last_err: Optional[sqlite3.OperationalError] = None
+    conn: Optional[sqlite3.Connection] = None
+    for attempt in range(3):
+        try:
+            conn = sqlite3.connect(target_path, check_same_thread=False, timeout=10.0)
+            break
+        except sqlite3.OperationalError as exc:
+            last_err = exc
+            if attempt < 2 and "unable to open" in str(exc).lower():
+                time.sleep(0.025 * (attempt + 1))
+                continue
+            raise
+    if conn is None:
+        raise last_err or sqlite3.OperationalError("unable to open database file")
+    ident = _pm_file_identity(target_path)
     try:
-        conn.execute("PRAGMA journal_mode = WAL;")
+        if ident is None or ident not in _PM_WAL_DBS:
+            conn.execute("PRAGMA journal_mode = WAL;")
+            if ident is not None:
+                _PM_WAL_DBS.add(ident)
         conn.execute("PRAGMA synchronous = NORMAL;")
         conn.execute("PRAGMA busy_timeout = 5000;")
     except Exception:

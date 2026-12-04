@@ -2,6 +2,29 @@
 
 All notable changes to the J.A.R.V.I.S. project are documented in this file.
 
+## [Stabilisation 2.8 - Phase 8: Production Readiness, Security Hardening & Verification] - 2026-12-04
+
+### 1. Security Hardening, Cross-Transport Idempotency & Proxy Boundary (`app/core/device_trust.py`, `app/core/network_security.py`, `app/main.py`, `app/ws/conversation.py`, `app/api/tools.py`, `app/tools/tool_registry.py`)
+- Upgraded `request_idempotency` in `app/core/device_trust.py` with canonical cross-transport operation scopes (`chat:turn`, `tools:run`), SHA-256 argument payload digests (`compute_idempotency_payload_hash()`, rejecting reused `request_id` with altered payload as `"payload_conflict"`), bounded pruning (`MAX_IDEMPOTENCY_ROWS = 2000`) recorded via a monotonic `idempotency_prune_watermark` in `device_trust_meta` that never evicts `'running'` or `'indeterminate'` rows, permanent retention of `'indeterminate'` records (no 24h TTL silent reset), and startup crash recovery (`recover_stale_idempotency_records()`).
+- Added immediate pre-dispatch `device_trust.is_device_revoked()` enforcement inside `ToolRegistry.run_tool()` (`status: "unauthorized"`, `ActionState.CANCELLED`), and updated `/confirmations/{confirmation_id}` (`app/api/tools.py`) to call `permission_manager.consume_approved_confirmation()` before dispatching confirmed tool execution.
+- Unified reverse-proxy boundary detection (`extract_proxy_context()`) across HTTP middleware and `/ws/conversation`, blocking `"desktop:loopback"` admin escalation whenever forwarding headers or `JARVIS_BEHIND_REVERSE_PROXY=true` are present.
+
+### 2. Fail-Closed TLS Transport & Android Release Signing Hardening (`app/config.py`, `app/launcher.py`, `android_companion/android/app/build.gradle.kts`, `.env.example`, `android_companion/android/key.properties.example`)
+- Added `ENABLE_TLS`, `TLS_CERT_FILE`, `TLS_KEY_FILE`, `BEHIND_REVERSE_PROXY`, `REQUIRE_TLS_FOR_REMOTE`, and fail-closed `get_tls_config()` validation in `app/config.py`, wired into `app/launcher.py` HTTPS health checks, browser URL launch, and `uvicorn` TLS termination.
+- Replaced debug signing fallback on `release` builds in `android_companion/android/app/build.gradle.kts` with fail-closed external keystore loading (`key.properties` or `JARVIS_KEYSTORE_*` env vars), added `key.properties.example` and `.env.example` non-secret templates, and updated `.gitignore` to exclude populated `key.properties`.
+
+### 3. Thinking-Mode Recovery & Voice Reliability (`app/ai/llm_orchestrator.py`, `app/ai/model_selector.py`, `app/ws/conversation.py`, `app/core/reference_resolver.py`)
+- Added `_extract_message_parts()`, `_resolve_think_flag()`, capability-aware timeouts/budgets, `StreamingReasoningFilter` wiring in `stream_llm_tokens()`, and bounded automatic `think=False` recovery in both sync and streaming paths when thinking traces exhaust output budgets or time out — preserving `JAR-035`, `JAR-048`, zero `<think>` leakage, and `53.0 tok/s` speed on `qwen3.5:4b`.
+- Resolved all 7 pre-existing voice failures by enforcing `manager.bind_session()` + `session_id=target_session` scoping on private `voice_transcript` and `voice_error` WebSocket emits (`app/ws/conversation.py`), keeping `validate_audio_container()` strict, and aligning legacy test fixtures.
+- Replaced legacy `"would you like me to"` phrasing in `app/core/reference_resolver.py` and fixed `_LAST_CLIENT_TIMEOUT_ID` tracking in `app/ai/llm_orchestrator.py`.
+
+### 4. SQLite Reliability, Online Backup & Restore (`app/memory/memory.py`, `app/memory/project_memory.py`, `app/automation/tasks.py`, `app/core/db_backup.py`, `tests/conftest.py`)
+- Added dynamic `get_db_path()`, parent directory auto-creation, transient Windows open retries, `checkpoint_wal()`, `try ... finally: conn.close()` guards in `app/automation/tasks.py`, and `app.config.DB_PATH` test fixture sync in `tests/conftest.py`, eliminating intermittent combined-suite `unable to open database file` failures.
+- Added `app/core/db_backup.py` implementing WAL-consistent `sqlite3.Connection.backup()` online snapshots, `PRAGMA integrity_check` / `foreign_key_check` / FTS5 integrity verification, SHA-256 bit-rot verification (explicitly documented as non-authenticating against tampering), symlink/identical-path guards, pre-restore active write-lock verification, runtime WAL/schema cache invalidation (`invalidate_runtime_db_caches()`), fail-closed `restore_backup()`, pre-restore snapshots, and `rollback_restore()`.
+
+### 5. Comprehensive Verification & Test Fixes (`tests/`, `android_companion/test/`)
+- Added Phase 8 test suites (`test_phase8_security_hardening.py`, `test_phase8_tls_and_mobile_e2e.py`, `test_phase8_reasoning_and_voice.py`, `test_phase8_database_recovery.py`, `phase8_connectivity_test.dart`), reconciled historical test failures (`test_launcher_no_shell_true`, `test_mid_stream_failure_resumes_without_duplicate`, `test_jar061_mandatory_db_init_failure_blocks_readiness`), and resolved all `9` Flutter test analyzer warnings (`No issues found!`, `188/188` Flutter tests passing, `2,119/2,119` Python tests passing, `600.24s` `3,180`-iteration stability run with zero errors).
+
 ## [Stabilisation 2.7 - Phase 7: Comprehensive Performance Optimization] - 2026-12-03
 
 ### 1. Inference, Startup & Token Streaming Latency (`app/main.py`, `app/ai/llm_orchestrator.py`, `app/conversation/turn_helpers.py`, `app/pipeline.py`)

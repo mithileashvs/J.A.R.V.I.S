@@ -36,6 +36,8 @@ class TestGroqSpeechToText:
 
     @pytest.mark.asyncio
     async def test_groq_stt_with_actual_audio(self, voice_service):
+        if os.getenv("JARVIS_ALLOW_LIVE_CLOUD_TESTS", "false").lower() not in ("true", "1", "yes"):
+            pytest.skip("Skipped: live cloud STT test requires explicit JARVIS_ALLOW_LIVE_CLOUD_TESTS=true")
         groq_key = os.getenv("GROQ_API_KEY", "").strip()
         if not groq_key:
             pytest.skip("GROQ_API_KEY not configured in environment")
@@ -59,9 +61,13 @@ class TestGroqSpeechToText:
 
     @pytest.mark.asyncio
     async def test_groq_stt_invalid_api_key(self, voice_service):
-        with patch.dict(os.environ, {"GROQ_API_KEY": "gsk_invalid_test_key_12345"}):
+        mock_401 = MagicMock()
+        mock_401.status_code = 401
+        mock_401.text = "Unauthorized: Invalid API key"
+        with patch.dict(os.environ, {"GROQ_API_KEY": "gsk_invalid_test_key_12345"}), \
+             patch("httpx.AsyncClient.post", new=AsyncMock(return_value=mock_401)):
             with pytest.raises(PermissionError, match="Groq authentication failed"):
-                await voice_service.transcribe_groq(b"RIFF" + b"\x00" * 200, format_hint="wav")
+                await voice_service.transcribe_groq(b"RIFF\x00\x01\x00\x00WAVEfmt " + b"\x00" * 200, format_hint="wav")
 
     @pytest.mark.asyncio
     async def test_groq_stt_quota_error(self, voice_service):
@@ -170,11 +176,15 @@ class TestWebSocketConversationEndToEnd:
             ws.send_json({"type": "voice_start"})
             ws.receive_json()  # listening frame
 
-            # Send voice audio with invalid Groq key to trigger failure
-            with patch.dict(os.environ, {"GROQ_API_KEY": "gsk_invalid_test_key_forces_failure"}):
+            # Send voice audio with invalid Groq key (explicit cloud STT opt-in) to trigger failure
+            with patch.dict(os.environ, {
+                "GROQ_API_KEY": "gsk_invalid_test_key_forces_failure",
+                "GROQ_STT_ENABLED": "true",
+                "JARVIS_CLOUD_USE_ENABLED": "true",
+            }):
                 ws.send_json({
                     "type": "voice_audio",
-                    "audio": base64.b64encode(b"RIFF" + b"\x00" * 300).decode("ascii"),
+                    "audio": base64.b64encode(b"RIFF\x00\x02\x00\x00WAVEfmt " + b"\x00" * 300).decode("ascii"),
                     "format": "wav",
                 })
 
@@ -195,17 +205,16 @@ class TestWebSocketConversationEndToEnd:
                 assert msg3.get("state") == "idle"
 
     def test_complete_conversation_with_groq_and_piper_or_gemini(self, client):
-        """Simulate a full conversational turn from microphone to TTS chunks."""
-        groq_key = os.getenv("GROQ_API_KEY", "").strip()
-        if not groq_key:
-            pytest.skip("GROQ_API_KEY not configured")
-
-        # Synthesize real question audio
+        """Simulate a full conversational turn from microphone to TTS chunks without requiring live cloud keys."""
+        # Synthesize real question audio locally
         svc = LocalVoiceService.get_instance()
         synth_chunks = asyncio.run(svc._synthesize_piper("System status."))
         audio_b64 = svc.wav_to_base64(synth_chunks[0][1])
 
-        with client.websocket_connect("/ws/conversation") as ws:
+        with patch.dict(os.environ, {"GROQ_STT_ENABLED": "false", "JARVIS_CLOUD_USE_ENABLED": "false"}), \
+             patch("app.pipeline.ask_ollama", return_value="System operational."), \
+             patch("app.ai.llm_orchestrator.stream_llm_tokens", side_effect=lambda *a, **kw: iter(["System ", "operational."])), \
+             client.websocket_connect("/ws/conversation") as ws:
             ws.receive_json()  # connected frame
             ws.send_json({"type": "voice_start"})
             ws.receive_json()  # listening

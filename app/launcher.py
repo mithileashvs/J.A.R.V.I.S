@@ -16,6 +16,7 @@ Ensures a reliable startup experience:
 """
 
 import os
+import ssl
 import sys
 import time
 import socket
@@ -46,14 +47,17 @@ def get_local_ip() -> str:
         return "127.0.0.1"
 
 
-def is_url_healthy(url: str, timeout: float = 1.0) -> bool:
-    """Check if a URL responds with HTTP 200."""
+def is_url_healthy(url: str, timeout: float = 1.0, ca_file: Optional[str] = None) -> bool:
+    """Check if a URL responds with HTTP 200 using verified TLS when HTTPS is configured."""
     try:
         req = urllib.request.Request(
             url,
             headers={"User-Agent": "JARVIS-Launcher-HealthCheck/2.0"}
         )
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        ctx = None
+        if url.lower().startswith("https://") and ca_file:
+            ctx = ssl.create_default_context(cafile=ca_file)
+        with urllib.request.urlopen(req, timeout=timeout, context=ctx) as resp:
             return resp.status == 200
     except Exception:
         return False
@@ -134,19 +138,20 @@ def ensure_ollama_running(timeout_seconds: float = 25.0) -> bool:
     return False
 
 
-def _browser_launch_worker(target_url: str, timeout_seconds: float = 60.0):
+def _browser_launch_worker(target_url: str, timeout_seconds: float = 60.0, ca_file: Optional[str] = None):
     """Background worker that waits for the frontend to return HTTP 200, then opens browser."""
     start_time = time.time()
     while time.time() - start_time < timeout_seconds:
         time.sleep(0.3)
-        if is_url_healthy(target_url, timeout=1.0):
+        if is_url_healthy(target_url, timeout=1.0, ca_file=ca_file):
             lan_ip = get_local_ip()
             port = getattr(config, "BACKEND_PORT", 8000)
+            scheme = "https" if target_url.lower().startswith("https://") else "http"
             print("\n" + "=" * 62)
             print(" [READY] J.A.R.V.I.S. 2.0 HUD is online!")
             print(f" Local URL:       {target_url}")
             if getattr(config, "ENABLE_LAN", False):
-                print(f" LAN IP:          http://{lan_ip}:{port}")
+                print(f" LAN IP:          {scheme}://{lan_ip}:{port}")
             print(" Opening HUD in your default browser...")
             print("=" * 62 + "\n")
             try:
@@ -163,14 +168,16 @@ def _browser_launch_worker(target_url: str, timeout_seconds: float = 60.0):
 def main():
     host = getattr(config, "BACKEND_HOST", "127.0.0.1")
     port = getattr(config, "BACKEND_PORT", 8000)
-    target_url = f"http://127.0.0.1:{port}/"
+    tls_cfg = config.get_tls_config() if hasattr(config, "get_tls_config") else {"enabled": False, "certfile": None, "keyfile": None, "behind_reverse_proxy": False}
+    scheme = "https" if tls_cfg["enabled"] else "http"
+    target_url = f"{scheme}://127.0.0.1:{port}/"
 
     print("=" * 62)
     print("                 J.A.R.V.I.S. 2.0 LAUNCHER")
     print("=" * 62)
 
     # 1. Pre-flight check: Is J.A.R.V.I.S. already running on port 8000?
-    if is_url_healthy(target_url, timeout=1.0):
+    if is_url_healthy(target_url, timeout=1.0, ca_file=tls_cfg["certfile"]):
         print(f"\n[INFO] J.A.R.V.I.S. backend is already running on {target_url}")
         print("[INFO] Opening J.A.R.V.I.S. HUD in default browser...")
         try:
@@ -205,29 +212,35 @@ def main():
     print("\n[2/3] Setting up automatic frontend browser launcher...")
     opener_thread = threading.Thread(
         target=_browser_launch_worker,
-        args=(target_url, 60.0),
+        args=(target_url, 60.0, tls_cfg["certfile"]),
         daemon=True,
         name="jarvis-browser-launcher"
     )
     opener_thread.start()
 
     # 4. Start FastAPI / Uvicorn server in foreground
-    print(f"\n[3/3] Starting J.A.R.V.I.S. backend on {host}:{port} ...")
-    print(f"      Listening on: http://127.0.0.1:{port} (local)")
+    print(f"\n[3/3] Starting J.A.R.V.I.S. backend on {host}:{port} ({scheme.upper()}) ...")
+    print(f"      Listening on: {target_url} (local)")
     if getattr(config, "ENABLE_LAN", False):
-        print(f"      LAN Access:   http://{get_local_ip()}:{port}")
+        print(f"      LAN Access:   {scheme}://{get_local_ip()}:{port}")
+    if tls_cfg.get("behind_reverse_proxy"):
+        print("      Proxy Mode:   JARVIS_BEHIND_REVERSE_PROXY=true (direct loopback trust disabled)")
     print("      Logs and tracebacks will appear below in real-time.")
     print("      Press CTRL+C at any time to gracefully stop J.A.R.V.I.S.\n")
 
     import uvicorn
+    uvicorn_kwargs = {
+        "host": host,
+        "port": port,
+        "reload": False,
+        "log_level": "info",
+    }
+    if tls_cfg["enabled"]:
+        uvicorn_kwargs["ssl_certfile"] = tls_cfg["certfile"]
+        uvicorn_kwargs["ssl_keyfile"] = tls_cfg["keyfile"]
+
     try:
-        uvicorn.run(
-            "app.main:app",
-            host=host,
-            port=port,
-            reload=False,
-            log_level="info",
-        )
+        uvicorn.run("app.main:app", **uvicorn_kwargs)
     except OSError as e:
         print("\n" + "=" * 62)
         print(f" [ERROR] Could not bind to port {port}: {e}")
@@ -235,13 +248,7 @@ def main():
         print("=" * 62 + "\n")
         if free_port_if_stale(port):
             try:
-                uvicorn.run(
-                    "app.main:app",
-                    host=host,
-                    port=port,
-                    reload=False,
-                    log_level="info",
-                )
+                uvicorn.run("app.main:app", **uvicorn_kwargs)
             except Exception as retry_err:
                 print(f"[FATAL] Retry failed: {retry_err}")
                 sys.exit(1)

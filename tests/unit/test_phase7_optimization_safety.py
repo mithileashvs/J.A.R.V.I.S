@@ -130,7 +130,9 @@ def test_jar061_mandatory_db_init_failure_blocks_readiness(tmp_path, monkeypatch
     import app.main as app_main
     from app.memory import memory
 
-    bad_path = str(tmp_path / "missing_dir" / "nested" / "nope.db")
+    blocker_file = tmp_path / "not_a_dir"
+    blocker_file.write_text("file_blocker", encoding="utf-8")
+    bad_path = str(blocker_file / "nested" / "nope.db")
     monkeypatch.setattr(memory, "DB_PATH", bad_path)
     monkeypatch.setattr(app_main, "start_agent", lambda: None)
     monkeypatch.setattr(app_main, "stop_agent", lambda: None)

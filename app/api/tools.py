@@ -124,14 +124,40 @@ async def run_tool_endpoint(request: RunToolRequest, http_req: Request = None):
             raise HTTPException(status_code=403, detail=f"Session access denied ({reason}).")
 
     from app.core import device_trust
+    tool_scope = None
+    tool_hash = None
     if request.operation_id:
+        tool_scope = device_trust.build_idempotency_scope_key(
+            "tools:run",
+            device_id=info.get("device_id") or device_trust.extract_device_id_from_principal(principal_id),
+            session_id=request.session_id,
+        )
+        tool_hash = device_trust.compute_idempotency_payload_hash(
+            "tools:run",
+            {"tool": request.tool, "args": request.args},
+            session_id=request.session_id or "",
+        )
         idem_state, cached = device_trust.begin_idempotent_request(
-            principal_id, "/tools/run", request.operation_id
+            principal_id,
+            tool_scope,
+            request.operation_id,
+            payload_hash=tool_hash,
+            device_id=info.get("device_id"),
+            session_id=request.session_id,
+            logical_operation="tools:run",
+            is_mutating=True,
         )
         if idem_state == "completed" and cached is not None:
             return {**cached, "idempotent_replay": True}
         if idem_state == "in_flight":
             raise HTTPException(status_code=409, detail="Duplicate operation_id is currently executing.")
+        if idem_state == "payload_conflict":
+            raise HTTPException(status_code=409, detail="operation_id cannot be reused with modified tool or arguments.")
+        if idem_state in ("indeterminate", "cancelled"):
+            raise HTTPException(
+                status_code=409,
+                detail=f"Prior operation state is '{idem_state}'; issue a new operation_id after verification.",
+            )
 
     await state_manager.set_state(JarvisState.EXECUTING, manager.broadcast)
     try:
@@ -144,12 +170,19 @@ async def run_tool_endpoint(request: RunToolRequest, http_req: Request = None):
             principal_id=principal_id,
         )
         log_event("tool_run", f"{request.tool} -> {result.get('status')}")
-        if request.operation_id:
-            device_trust.complete_idempotent_request(principal_id, "/tools/run", request.operation_id, result)
+        if request.operation_id and tool_scope:
+            device_trust.complete_idempotent_request(principal_id, tool_scope, request.operation_id, result)
         return result
-    except Exception:
-        if request.operation_id:
-            device_trust.abort_idempotent_request(principal_id, "/tools/run", request.operation_id)
+    except Exception as exc:
+        if request.operation_id and tool_scope:
+            device_trust.abort_idempotent_request(
+                principal_id,
+                tool_scope,
+                request.operation_id,
+                outcome="indeterminate",
+                pre_execution=False,
+                detail=str(exc)[:120],
+            )
         raise
     finally:
         await state_manager.set_state(JarvisState.IDLE, manager.broadcast, force=True)
@@ -249,6 +282,24 @@ async def resolve_confirmation_endpoint(
                         detail=f"Device '{d_id}' revoked before execution",
                     )
                 raise HTTPException(status_code=401, detail="Device credential revoked before execution.")
+
+        # Single-use confirmation consumption + revocation check immediately before execution (JAR-046 / JAR-057)
+        try:
+            permission_manager.consume_approved_confirmation(
+                confirmation_id,
+                expected_tool=confirmation.tool_name,
+                expected_args=confirmation.args,
+                principal_id=confirmation.principal_id or principal_id,
+            )
+        except PermissionError as perm_err:
+            if action_rec:
+                action_lifecycle.transition(
+                    action_rec.action_id,
+                    ActionState.CANCELLED,
+                    detail=str(perm_err),
+                )
+            status_code = 401 if "revoked" in str(perm_err).lower() else 409
+            raise HTTPException(status_code=status_code, detail=str(perm_err))
 
         await state_manager.set_state(JarvisState.EXECUTING, manager.broadcast)
         try:

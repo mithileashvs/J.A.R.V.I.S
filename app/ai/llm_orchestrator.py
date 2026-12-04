@@ -209,6 +209,30 @@ def _is_model_installed(target_model: str) -> bool:
         return False
 
 
+def _extract_message_parts(response: Any) -> tuple[str, str]:
+    """Extract (content, thinking) safely from dict or Ollama response objects."""
+    if response is None:
+        return "", ""
+    if hasattr(response, "message"):
+        msg = response.message
+        content = getattr(msg, "content", "") or ""
+        thinking = getattr(msg, "thinking", "") or ""
+        return str(content), str(thinking)
+    if isinstance(response, dict):
+        msg = response.get("message") or {}
+        if isinstance(msg, dict):
+            return str(msg.get("content", "") or ""), str(msg.get("thinking", "") or "")
+    return "", ""
+
+
+def _resolve_think_flag(explicit_think: Optional[bool]) -> bool:
+    """Resolve whether model thinking traces are enabled (default False for low latency)."""
+    if explicit_think is not None:
+        return bool(explicit_think)
+    import os
+    return os.getenv("JARVIS_OLLAMA_THINK", "false").strip().lower() in ("true", "1", "yes")
+
+
 def call_llm_with_fallback(
     messages: list[dict],
     *,
@@ -218,30 +242,38 @@ def call_llm_with_fallback(
     keep_alive: Optional[str] = None,
     local_only: Optional[bool] = False,
     privacy_classification: Optional[str] = None,
+    think: Optional[bool] = None,
 ) -> str:
     """
     Central response-generation mechanism with bounded retries, metadata tracking, and constrained local fallback.
     Returns an LLMResponse string with attached .meta dictionary.
+    Never leaks raw thinking tokens, never hangs with an empty reply when thinking exhausts num_predict,
+    and never authorizes cloud fallback merely because a local thinking run exhausted its output budget.
     """
     from reasoning_sanitizer import strip_reasoning_traces
 
     primary_model = model or TEXT_MODEL
-    safe_predict = max(num_predict, 60)
+    use_think = _resolve_think_flag(think)
+    # Give thinking-enabled calls a sufficient reasoning+answer budget while keeping fast mode crisp.
+    base_predict = max(num_predict, 60)
+    safe_predict = max(base_predict, 640) if use_think else base_predict
 
-    client = get_ollama_client(20.0)
+    client = get_ollama_client(45.0 if use_think else 25.0)
+    retry_client = get_ollama_client(25.0)
 
     last_err: Optional[Exception] = None
     was_empty_response = False
+    was_thinking_exhausted = False
 
     try:
         from app.core.concurrency import LocalInferenceGuard
-        inference_guard = LocalInferenceGuard(timeout=30.0)
+        inference_guard = LocalInferenceGuard(timeout=60.0 if use_think else 30.0)
     except Exception:
         inference_guard = None
 
     # Local execution wrapped with concurrency guard
     def _execute_local_attempts():
-        nonlocal last_err, was_empty_response
+        nonlocal last_err, was_empty_response, was_thinking_exhausted
         # 1. Primary Attempt
         try:
             response = _chat_call(
@@ -253,28 +285,35 @@ def call_llm_with_fallback(
                     "num_predict": safe_predict,
                 }),
                 keep_alive=keep_alive or DEFAULT_KEEP_ALIVE,
-                think=False,
+                think=use_think,
             )
-            raw_content = response.message.content if hasattr(response, "message") else response.get("message", {}).get("content", "")
+            raw_content, raw_thinking = _extract_message_parts(response)
             clean_text = strip_reasoning_traces(raw_content)
             if clean_text:
                 return LLMResponse(clean_text, {
                     "model_used": primary_model,
                     "fallback_used": False,
                     "retries": 0,
+                    "thinking_used": bool(use_think and (raw_thinking or "<think>" in raw_content.lower())),
                 })
             was_empty_response = True
-            logger.warning(f"[llm_orchestrator] Primary model '{primary_model}' returned empty content. Retrying...")
+            was_thinking_exhausted = bool(raw_thinking or "<think>" in raw_content.lower() or use_think)
+            logger.warning(
+                f"[llm_orchestrator] Primary model '{primary_model}' returned empty visible content "
+                f"(thinking_exhausted={was_thinking_exhausted}). Retrying with think=False..."
+            )
         except Exception as e:
             last_err = e
             logger.warning(f"[llm_orchestrator] Primary model '{primary_model}' error: {e}. Retrying...")
 
-        # 2. Single Bounded Retry on Primary
+        # 2. Single Bounded Retry on Primary (always force think=False on empty/exhaustion or think timeout recovery)
         try:
-            retry_temp = 0.3 if was_empty_response else temperature
-            retry_predict = min(safe_predict + 150, 1500) if was_empty_response else safe_predict
+            force_fast_retry = was_empty_response or use_think
+            retry_temp = 0.3 if force_fast_retry else temperature
+            retry_predict = min(max(base_predict, 256) + 150, 1500) if force_fast_retry else base_predict
+            retry_think = False if force_fast_retry else use_think
             retry_resp = _chat_call(
-                client,
+                retry_client if not retry_think else client,
                 model=primary_model,
                 messages=messages,
                 options=get_ollama_options("chat", {
@@ -282,26 +321,30 @@ def call_llm_with_fallback(
                     "num_predict": retry_predict,
                 }),
                 keep_alive=keep_alive or DEFAULT_KEEP_ALIVE,
-                think=False,
+                think=retry_think,
             )
-            raw_content = retry_resp.message.content if hasattr(retry_resp, "message") else retry_resp.get("message", {}).get("content", "")
+            raw_content, _ = _extract_message_parts(retry_resp)
             clean_text = strip_reasoning_traces(raw_content)
             if clean_text:
                 return LLMResponse(clean_text, {
                     "model_used": primary_model,
                     "fallback_used": False,
                     "retries": 1,
+                    "recovered_from_empty_thinking": was_thinking_exhausted,
                 })
         except Exception as e:
             last_err = e
             logger.warning(f"[llm_orchestrator] Retry on primary '{primary_model}' failed: {e}")
 
         # If the issue was purely empty content on both tries (no network/model error):
+        # Return honest bounded fallback without activating cloud or leaking thinking.
         if last_err is None:
             return LLMResponse(EMPTY_FALLBACK_TEXT, {
                 "model_used": primary_model,
                 "fallback_used": False,
                 "retries": 1,
+                "empty_visible_fallback": True,
+                "recovered_from_empty_thinking": was_thinking_exhausted,
             })
 
         # 3. Local 8B Model Fallback (Strictly Constrained)
@@ -432,28 +475,34 @@ def stream_llm_tokens(
     keep_alive: str = DEFAULT_KEEP_ALIVE,
     local_only: Optional[bool] = False,
     privacy_classification: Optional[str] = None,
+    think: Optional[bool] = None,
 ):
     """
     Generator yielding clean text chunks from local Ollama model in real-time.
-    Suppresses internal reasoning tokens (think=False).
+    Suppresses or strips internal reasoning tokens and guarantees zero silent empty
+    replies when thinking traces exhaust bounded budgets.
     """
+    from reasoning_sanitizer import StreamingReasoningFilter
 
     if model is None:
         from app.config import TEXT_MODEL
         model = TEXT_MODEL
 
-    safe_predict = max(num_predict, 60)
+    use_think = _resolve_think_flag(think)
+    base_predict = max(num_predict, 60)
+    safe_predict = max(base_predict, 640) if use_think else base_predict
     emitted_parts: list[str] = []
+    stream_filter = StreamingReasoningFilter()
 
     try:
         from app.core.concurrency import LocalInferenceGuard
-        guard = LocalInferenceGuard(timeout=30.0)
+        guard = LocalInferenceGuard(timeout=60.0 if use_think else 30.0)
     except Exception:
         guard = None
 
     try:
         from app.ai.ollama_options import get_ollama_client, get_ollama_options, DEFAULT_KEEP_ALIVE
-        stream_client = get_ollama_client(20.0)
+        stream_client = get_ollama_client(45.0 if use_think else 25.0)
         from app.ai.llm_orchestrator import _chat_call
 
         if guard:
@@ -469,14 +518,20 @@ def stream_llm_tokens(
             }),
             keep_alive=keep_alive or DEFAULT_KEEP_ALIVE,
             stream=True,
-            think=False,
+            think=use_think,
         )
         try:
             for chunk in stream:
-                content = chunk.message.content if hasattr(chunk, "message") else chunk.get("message", {}).get("content", "")
+                content, _ = _extract_message_parts(chunk)
                 if content:
-                    emitted_parts.append(content)
-                    yield content
+                    safe_delta = stream_filter.feed(content)
+                    if safe_delta:
+                        emitted_parts.append(safe_delta)
+                        yield safe_delta
+            tail = stream_filter.flush()
+            if tail:
+                emitted_parts.append(tail)
+                yield tail
         finally:
             if hasattr(stream, "close"):
                 try:
@@ -485,6 +540,27 @@ def stream_llm_tokens(
                     pass
             if guard:
                 guard.__exit__(None, None, None)
+
+        # Recover cleanly if stream completed without yielding any visible text
+        # (e.g., thinking tokens exhausted bounded num_predict without visible output).
+        if not "".join(emitted_parts).strip():
+            logger.warning(
+                f"[llm_orchestrator] Streaming call for '{model}' completed with 0 visible chars; "
+                "retrying once with think=False."
+            )
+            recovered = call_llm_with_fallback(
+                messages,
+                model=model,
+                temperature=0.3,
+                num_predict=max(base_predict, 256),
+                keep_alive=keep_alive,
+                local_only=local_only,
+                privacy_classification=privacy_classification,
+                think=False,
+            )
+            if recovered and str(recovered).strip():
+                emitted_parts.append(str(recovered))
+                yield str(recovered)
     except GeneratorExit:
         if guard:
             try:
@@ -506,10 +582,11 @@ def stream_llm_tokens(
                     messages,
                     model=model,
                     temperature=temperature,
-                    num_predict=safe_predict,
+                    num_predict=base_predict,
                     keep_alive=keep_alive,
                     local_only=local_only,
                     privacy_classification=privacy_classification,
+                    think=False,
                 )
                 if full_res:
                     yield full_res
@@ -526,7 +603,7 @@ def stream_llm_tokens(
             return
 
 
-_DEFAULT_CLIENT_TIMEOUT_CONFIGURED = False
+_LAST_CLIENT_TIMEOUT_ID: Optional[int] = None
 
 
 def _call_model(
@@ -536,18 +613,18 @@ def _call_model(
     model: Optional[str] = None,
     **kwargs,
 ) -> str:
-    global _DEFAULT_CLIENT_TIMEOUT_CONFIGURED
-    if not _DEFAULT_CLIENT_TIMEOUT_CONFIGURED:
-        try:
-            import ollama
-            import httpx
-            if hasattr(ollama, "_client") and hasattr(ollama._client, "_client"):
-                http_c = ollama._client._client
+    global _LAST_CLIENT_TIMEOUT_ID
+    try:
+        import ollama
+        import httpx
+        if hasattr(ollama, "_client") and hasattr(ollama._client, "_client"):
+            http_c = ollama._client._client
+            if _LAST_CLIENT_TIMEOUT_ID != id(http_c):
                 if hasattr(http_c, "timeout") and getattr(getattr(http_c, "timeout", None), "read", 0) < 60.0:
                     http_c.timeout = httpx.Timeout(timeout=60.0, connect=5.0)
-            _DEFAULT_CLIENT_TIMEOUT_CONFIGURED = True
-        except Exception:
-            pass
+                _LAST_CLIENT_TIMEOUT_ID = id(http_c)
+    except Exception:
+        pass
 
     full_messages = [{"role": "system", "content": system_prompt}]
     full_messages.extend(messages)
